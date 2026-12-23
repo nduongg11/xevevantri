@@ -406,11 +406,9 @@
         const p = await rpc('pz_lobby_ping', { p_token: old.token });
         if (p.status === 'ok') {
           const allowed = roomTimeSlots(room);
-          let selected = Array.isArray(old.timeSlots) ? old.timeSlots.filter(x => allowed.includes(x)) : null;
-          if (!selected || !selected.length) selected = await chooseTimeSlots(room, null);
-          if (!selected) return;
-          const upd = await rpc('pz_lobby_set_time_slots', { p_token: old.token, p_time_slots: selected });
-          if (upd.status !== 'ok') throw new Error('Không lưu được khung giờ điểm danh.');
+          // Phiên đã điểm danh còn hiệu lực: mở lại sảnh, không bắt điểm danh/chọn giờ lần nữa.
+          // Khách muốn đổi lịch sẽ dùng nút "Sửa giờ của tôi" bên trong sảnh.
+          const selected = Array.isArray(old.timeSlots) ? old.timeSlots.filter(x => allowed.includes(x)) : [];
           me = Object.assign(old, { ready: p.ready, timeSlots: selected }); keep(); return await enter();
         }
       }
@@ -728,8 +726,8 @@
     const box = $('pzlPane-game');
     if (!game || game.kind !== tab) {
       const foes = (cache[me.room] || []).filter(e => e.id !== me.id && e.online);
-      box.innerHTML = game && !game.over ? `<p>Bạn đang có ván ${KIND[game.kind]}. Kết thúc ván đó trước.</p>`
-        : `<p>Chọn người để mời chơi ${KIND[tab]}:</p>` + (foes.map(e => `<div class="row"><span>${h(e.name)}</span><button data-invite="${h(e.id)}">Mời</button></div>`).join('') || '<p>Chưa có ai khác trong phòng.</p>');
+      box.innerHTML = `<button type="button" class="pzl-board-back" data-board-menu="1">← Danh mục Phòng cờ</button>` + (game && !game.over ? `<p>Bạn đang có ván ${KIND[game.kind]}. Kết thúc ván đó trước.</p>`
+        : `<p>Chọn người để mời chơi ${KIND[tab]}:</p>` + (foes.map(e => `<div class="row"><span>${h(e.name)}</span><button data-invite="${h(e.id)}">Mời</button></div>`).join('') || '<p>Chưa có ai khác trong phòng.</p>'));
       return;
     }
     const g = G[game.kind], W = g.W, mine = game.white ? 'w' : 'b';
@@ -767,7 +765,7 @@
     const status = game.over ? `${game.over.why}: ${!game.over.winner ? 'hòa' : game.over.winner === mine ? 'bạn thắng 🎉' : 'bạn thua'}`
       : game.waiting ? `Đang chờ ${game.foeName} nhận lời…` : game.s.turn === mine ? (g.inCheck(game.s, mine) ? 'Bạn đang bị chiếu!' : 'Đến lượt bạn') : `Lượt của ${game.foeName}`;
     const turnLabel = game.over ? 'Ván đấu đã kết thúc' : game.s.turn === mine ? 'Lượt của bạn' : `Lượt của ${h(game.foeName)}`;
-    box.innerHTML = `<div class="pz-game-head"><div><span class="pz-game-kicker">VÂN TRÌ • PHÒNG CỜ</span><h3>${KIND[tab]}</h3><p>Đối thủ: <b>${h(game.foeName)}</b></p></div><button class="pz-game-exit" data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><div class="pz-game-status"><span class="pz-live-dot"></span><b>${h(status)}</b><small>${h(turnLabel)}</small></div><div class="pz-board-frame"><div class="pz-board-caption"><span>Bạn · ${game.white ? 'Quân Trắng/Đỏ' : 'Quân Đen'}</span><span>${h(game.foeName)} · ${game.white ? 'Quân Đen' : 'Quân Trắng/Đỏ'}</span></div>${boardMarkup}</div><p class="pz-game-help">Chạm quân cờ để chọn, sau đó chạm giao điểm muốn đi. Nước đi không hợp lệ sẽ không được chấp nhận.</p>`;
+    box.innerHTML = `<div class="pz-game-head"><div><button type="button" class="pzl-board-back" data-board-menu="1">← Phòng cờ</button><span class="pz-game-kicker">VÂN TRÌ • PHÒNG CỜ</span><h3>${KIND[tab]}</h3><p>Đối thủ: <b>${h(game.foeName)}</b></p></div><button class="pz-game-exit" data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><div class="pz-game-status"><span class="pz-live-dot"></span><b>${h(status)}</b><small>${h(turnLabel)}</small></div><div class="pz-board-frame"><div class="pz-board-caption"><span>Bạn · ${game.white ? 'Quân Trắng/Đỏ' : 'Quân Đen'}</span><span>${h(game.foeName)} · ${game.white ? 'Quân Đen' : 'Quân Trắng/Đỏ'}</span></div>${boardMarkup}</div><p class="pz-game-help">Chạm quân cờ để chọn, sau đó chạm giao điểm muốn đi. Nước đi không hợp lệ sẽ không được chấp nhận.</p>`;
   }
 
   /* ---------- Gọi mic / video (WebRTC, nối trực tiếp giữa các máy) ---------- */
@@ -911,12 +909,17 @@
   /* ---------- Màn hình phòng ---------- */
   function show(t) {
     tab = t; pick = -1;
-    const pane = t === 'chess' || t === 'xiangqi' ? 'game' : t;
+    const isGame = t === 'chess' || t === 'xiangqi';
+    const pane = isGame ? 'game' : t;
+    const navTab = isGame ? 'boardrooms' : t;
     ['list', 'game', 'chat', 'call', 'boardrooms'].forEach(p => { const el=$('pzlPane-' + p); if(el) el.hidden = p !== pane; });
-    document.querySelectorAll('#pzl nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-    $('pzlTab-' + t)?.classList.remove('new');
+    document.querySelectorAll('#pzl nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === navTab));
+    $('pzlTab-' + navTab)?.classList.remove('new');
+    if (t === 'boardrooms') {
+      if ($('pzlBoardHub')) $('pzlBoardHub').hidden = false;
+      if ($('pzlPublicBoards')) $('pzlPublicBoards').hidden = true;
+    }
     renderGames();
-    if (t === 'boardrooms') { try { window.PZBoardRooms?.mount?.($('pzlPublicBoards')); } catch (e) { console.warn('[PeakZone board rooms]', e); } }
   }
   function renderPanel() {
     if (!me || !$('pzl')) return;
@@ -958,7 +961,7 @@
 #pzl .bar{background:linear-gradient(110deg,#fff0c6,#ffd5b4);color:#75451c;border:1px solid #e6b875;border-radius:16px;padding:16px 18px;margin:14px 0;box-shadow:0 4px 12px #9a6b2420}
 #pzl .bar button{min-width:90px;background:#11aa91;color:#fff;border:0;border-radius:12px}
 #pzl .bar button:not(.go){background:#b8a0a0;color:#fff}
-#pzl nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:12px 0}
+#pzl nav{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px 0}
 #pzl nav button{background:#e5eafb;color:#172033;border:1px solid #d9e2f3;border-radius:13px;min-height:46px;padding:9px 8px;font-size:14px;line-height:1.25}
 #pzl nav button.on{background:#18bda7;color:#fff;border-color:#18bda7}
 #pzl main{padding:8px 0 24px}
@@ -975,6 +978,14 @@
 #pzl .row{color:#172033;border-color:#e5e9ef}
 #pzl .row button{background:#e8eefb;color:#24334a}
 #pzl main>section{min-width:0}
+#pzl .pzl-board-hub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 0}
+#pzl .pzl-board-option{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;min-height:112px;padding:17px!important;background:#fff!important;color:#17324b!important;border:1px solid #d8e4ef!important;border-radius:16px!important;text-align:left;box-shadow:0 5px 16px #1e3a5f0d}
+#pzl .pzl-board-option strong{font-size:16px;font-weight:900;color:#17324b}
+#pzl .pzl-board-option small{font-size:12px;font-weight:600;color:#64748b}
+#pzl .pzl-board-option.primary{background:linear-gradient(135deg,#e8f6f2,#fff)!important;border-color:#b9e5d9!important}
+#pzl .pzl-board-back{display:inline-flex;align-items:center;gap:6px;margin:5px 0 12px;padding:9px 13px!important;background:#e8eff8!important;color:#23415c!important;border:1px solid #d2dfec!important;border-radius:11px!important;font-size:12px}
+#pzl #pzlCallBar button{min-height:44px;padding:10px 14px}
+@media(max-width:420px){#pzl .pzl-board-hub{grid-template-columns:1fr}#pzl .pzl-board-option{min-height:82px}}
 @media(max-width:640px){
  #pzl>*{padding-inline:14px}
  #pzl header{align-items:flex-start;flex-wrap:wrap;padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:12px}
@@ -983,7 +994,7 @@
  #pzl header span button{flex:1}
  #pzl #pzlHint{font-size:15px;padding:12px}
  #pzl .start{font-size:17px;min-height:58px}
- #pzl nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ #pzl nav{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
  #pzl nav button{font-size:14px;min-height:48px}
  #pzl .pzl-view button{flex:0 0 auto;padding:9px 13px}
  #pzl #pzlMembers>.row{padding:13px 12px}
@@ -1053,14 +1064,27 @@
     const el = document.createElement('div'); el.id = 'pzl';
     el.innerHTML = `<header class="row" style="padding-top:calc(8px + env(safe-area-inset-top,0px))"><b id="pzlTitle"></b><span><button type="button" data-do="hide">Thu nhỏ</button> <button type="button" data-do="leave" class="bad">Thoát phòng</button></span></header>
 <div><p id="pzlHint"></p><button type="button" id="pzlStart" data-do="start" class="start"></button><div id="pzlInvite"></div></div>
-<nav>${[['list', '📋 Điểm danh'], ['boardrooms', '♟ Phòng cờ'], ['chess', '♞ Cờ vua'], ['xiangqi', '帥 Cờ tướng'], ['chat', '💬 Chat'], ['call', '📹 Mic/Video']].map(([k, l]) => `<button type="button" id="pzlTab-${k}" data-tab="${k}">${l}</button>`).join('')}</nav>
-<main><section id="pzlPane-list">${RULES}<div id="pzlMembers"></div></section><section id="pzlPane-boardrooms" hidden><div id="pzlPublicBoards"></div></section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div id="pzlLog"></div><form id="pzlForm"><input id="pzlText" maxlength="500" placeholder="Nhắn cả phòng…" autocomplete="off"><button id="pzlSend" class="go" type="submit">Gửi</button><button id="pzlVoice" class="go" type="button">🎤 Gửi voice</button></form></section>
+<nav>${[['list', '📋 Điểm danh'], ['boardrooms', '♟ Phòng cờ'], ['chat', '💬 Chat'], ['call', '📹 Mic/Video']].map(([k, l]) => `<button type="button" id="pzlTab-${k}" data-tab="${k}">${l}</button>`).join('')}</nav>
+<main><section id="pzlPane-list">${RULES}<div id="pzlMembers"></div></section><section id="pzlPane-boardrooms" hidden>
+<div id="pzlBoardHub" class="pzl-board-hub">
+<button type="button" class="pzl-board-option primary" data-board-open="chess"><strong>♟ Cờ vua</strong><small>Chơi cờ vua với thành viên trong sảnh</small></button>
+<button type="button" class="pzl-board-option primary" data-board-open="xiangqi"><strong>帥 Cờ tướng</strong><small>Chơi cờ tướng với thành viên trong sảnh</small></button>
+<button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
+</div>
+<div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div id="pzlLog"></div><form id="pzlForm"><input id="pzlText" maxlength="500" placeholder="Nhắn cả phòng…" autocomplete="off"><button id="pzlSend" class="go" type="submit">Gửi</button><button id="pzlVoice" class="go" type="button">🎤 Gửi voice</button></form></section>
 <section id="pzlPane-call" hidden><div id="pzlCallBar"></div><div id="pzlVideos"></div><p>Cuộc gọi chung cả phòng, nên dùng cho tối đa khoảng 6 người.</p></section></main>`;
     document.body.appendChild(el);
     el.addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b || !me) return;
       const d = b.dataset;
       if (d.tab) show(d.tab);
+      else if (d.boardOpen === 'chess' || d.boardOpen === 'xiangqi') show(d.boardOpen);
+      else if (d.boardOpen === 'public') {
+        $('pzlBoardHub').hidden = true; $('pzlPublicBoards').hidden = false;
+        try { window.PZBoardRooms?.mount?.($('pzlPublicBoardsMount')); } catch (e) { console.warn('[PeakZone board rooms]', e); }
+      }
+      else if (d.boardBack || d.boardMenu) show('boardrooms');
       else if (d.memberView) { memberView = d.memberView; renderPanel(); }
       else if (d.memberEdit) editMyTimeSlots();
       else if (d.ownerView) { ownerView = d.ownerView; renderOwner(); }
@@ -1089,19 +1113,23 @@
   const fab = document.createElement('button');
   fab.id = 'pzlFab'; fab.type = 'button'; fab.textContent = '⏳ Sảnh chờ'; fab.hidden = true;
   fab.style.cssText = 'position:fixed;right:12px;bottom:calc(180px + env(safe-area-inset-bottom,0px));z-index:9999;background:#65a30d;color:#fff;font-weight:700;font-size:14px;padding:12px 16px;border-radius:999px;box-shadow:0 4px 14px #0008';
-  fab.onclick = async () => {
+  async function openLobby() {
     if (session?.role === 'admin') {
       selectedRoomId = selectedRoomId || state.rooms[0]?.id;
       if (!selectedRoomId) return toast('Hãy tạo một phòng xé vé trước, khách vào phòng đó mới có sảnh chờ.', 'info');
       switchTab('roomDetail');
       return $('pzlOwner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    if (session?.role !== 'guest') return false;
     if (!me) { blockedSession = ''; await join(); }
-    if (me && $('pzl')) $('pzl').hidden = false;
-    else alert(problem || 'Chưa vào được sảnh chờ. Hãy thoát ra và đăng nhập lại bằng mã sân, mã phòng.');
-  };
+    if (me && $('pzl')) { $('pzl').hidden = false; return true; }
+    toast(problem || 'Chưa vào được sảnh chờ. Hãy kiểm tra lại phiên đăng nhập và mã phòng.', 'error');
+    return false;
+  }
+  window.PZLobbyOpen = openLobby;
+  fab.onclick = openLobby;
   document.body.appendChild(fab);
-  setInterval(() => { fab.hidden = !(session?.role === 'guest' || session?.role === 'admin') || !!($('pzl') && !$('pzl').hidden); }, 500);
+  setInterval(() => { fab.hidden = session?.role !== 'admin' || !!($('pzl') && !$('pzl').hidden); }, 500);
 
   /* ---------- Nhịp ---------- */
   let n = 0, running = false;
