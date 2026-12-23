@@ -1148,15 +1148,16 @@
                 const count = state.players.filter(p => p.roomId === r.id && p.approved !== false).length;
                 const pend = state.players.filter(p => p.roomId === r.id && p.approved === false).length;
                 const courtNames = (Array.isArray(r.courts) && r.courts.length ? r.courts : [r.courtName]).join(', ');
+                const roomTimeLabel = Array.isArray(r.timeSlots) && r.timeSlots.length ? r.timeSlots.join(' • ') : r.timeRange;
                 return `<div class="pz-card p-4 space-y-3 border-t-4 ${r.locked ? 'border-t-rose-500' : 'border-t-[#2dd4bf]'}">
                     <div class="flex justify-between items-center gap-2"><div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-[#2dd4bf]/15 text-[#2dd4bf] font-mono text-xs font-bold">${esc(r.code)}</span>${matchTypeBadge(courtMatchType(r, courtsOfRoom(r)[0]))}</div>${pend ? `<span class="text-xs text-amber-300 font-bold">⏳ ${pend} chờ</span>` : ''}</div>
                     <h3 class="font-display font-bold text-white">${esc(r.name)}</h3>
-                    <p class="text-xs text-slate-400"><span class="text-[#22d3ee] font-semibold">Trình ${esc(r.level)}</span> • ${esc(r.timeRange)} • ${count}/${r.maxSlots} slot</p>
+                    <p class="text-xs text-slate-400"><span class="text-[#22d3ee] font-semibold">Trình ${esc(r.level)}</span> • ${esc(roomTimeLabel)} • ${count}/${r.maxSlots} slot</p>
                     <p class="text-[11px] text-slate-300">🎾 Sân: <b>${esc(courtNames)}</b></p>
                     <div class="flex gap-1.5 pt-2 border-t border-[#40516a]">
                         <button onclick="selectedRoomId='${r.id}';switchTab('roomDetail')" class="flex-1 pz-btn-lime py-1.5 rounded-lg text-xs">Vào điều phối</button>
                         <button onclick="openAddPlayerModal('${r.id}')" class="pz-btn-sub px-2.5 py-1.5 rounded-lg text-xs font-bold">+ Đăng ký</button>
-                        ${(isGuest() || isSpectator() || !session.role) ? '' : `<button onclick="deleteRoom('${r.id}')" title="Xóa phòng" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-500/20 text-rose-300">🗑️</button>`}
+                        ${(isGuest() || isSpectator() || !session.role) ? '' : `<button onclick="editRoomTimeSlots('${r.id}')" title="Cấu hình khung giờ điểm danh" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-cyan-500/15 text-cyan-200">🕒 Giờ</button><button onclick="deleteRoom('${r.id}')" title="Xóa phòng" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-500/20 text-rose-300">🗑️</button>`}
                     </div>
                 </div>`;
             }).join('');
@@ -1222,17 +1223,60 @@
             return actions + `<button onclick="cancelMatch('${m.id}')" class="w-full py-1 rounded bg-rose-500/10 text-rose-300 text-[11px] font-bold">✕ Hủy trận (không tính vật phẩm giao lưu)</button>`;
         }
 
+        function parseRoomTimeSlotInput(raw) {
+            const lines = String(raw || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+            const out = [];
+            for (const line of lines) {
+                const normalized = line.replace(/[–—]/g, '-').replace(/\s*-\s*/g, ' - ').trim();
+                if (!/^([01]\d|2[0-3]):[0-5]\d - ([01]\d|2[0-3]):[0-5]\d$/.test(normalized)) return { error: `Khung giờ "${line}" chưa đúng. Dùng định dạng HH:MM - HH:MM.` };
+                if (out.includes(normalized)) return { error: `Khung giờ "${normalized}" bị trùng.` };
+                out.push(normalized);
+            }
+            if (out.length > 24) return { error: 'Một phòng chỉ cấu hình tối đa 24 khung giờ.' };
+            return { slots: out };
+        }
+
+        function editRoomTimeSlots(roomId) {
+            if (guardAdmin()) return;
+            const room = getRoom(roomId);
+            if (!room) { toast('Không tìm thấy phòng.', 'error'); return; }
+            let modal = document.getElementById('pzOwnerTimeSlotsModal');
+            if (!modal) {
+                modal = document.createElement('div'); modal.id = 'pzOwnerTimeSlotsModal';
+                modal.className = 'fixed inset-0 z-[10070] flex items-center justify-center p-4';
+                modal.style.background = 'rgba(2,6,23,.88)';
+                document.body.appendChild(modal);
+            }
+            const current = Array.isArray(room.timeSlots) ? room.timeSlots.join('\n') : '';
+            modal.innerHTML = `<div class="pz-card w-full max-w-md p-5 space-y-3"><div class="flex items-center justify-between"><h3 class="font-display font-bold text-white">🕒 Khung giờ • ${String(room.code || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</h3><button type="button" id="pzOwnerTimeSlotsClose" class="text-slate-400 text-xl">&times;</button></div><p class="text-xs text-slate-300">Thiết lập nhiều khung giờ trong cùng một phòng. Mỗi dòng là một khung giờ. Để trống để quay lại cách tự chia theo khoảng thời gian chung.</p><textarea id="pzOwnerTimeSlotsInput" rows="6" class="w-full rounded-lg bg-[#142238] border border-[#40516a] text-white text-sm p-3" placeholder="18:00 - 20:00\n20:00 - 22:00"></textarea><div class="flex gap-2"><button type="button" id="pzOwnerTimeSlotsCancel" class="flex-1 pz-btn-sub py-2 rounded-lg text-sm">Hủy</button><button type="button" id="pzOwnerTimeSlotsSave" class="flex-1 pz-btn-lime py-2 rounded-lg text-sm font-bold">Lưu khung giờ</button></div></div>`;
+            modal.querySelector('#pzOwnerTimeSlotsInput').value = current;
+            const close = () => { modal.remove(); };
+            modal.querySelector('#pzOwnerTimeSlotsClose').addEventListener('click', close);
+            modal.querySelector('#pzOwnerTimeSlotsCancel').addEventListener('click', close);
+            modal.querySelector('#pzOwnerTimeSlotsSave').addEventListener('click', () => {
+                const parsed = parseRoomTimeSlotInput(modal.querySelector('#pzOwnerTimeSlotsInput').value);
+                if (parsed.error) { toast(parsed.error, 'error'); return; }
+                room.timeSlots = parsed.slots;
+                addAuditLog(`Cập nhật khung giờ phòng ${room.code}`);
+                saveState(); close(); renderAll(); renderQuickRoomChips();
+                toast(parsed.slots.length ? 'Đã lưu danh sách khung giờ của phòng.' : 'Đã chuyển về tự chia khung giờ.', 'success');
+            });
+        }
+
         function openCreateRoomModal() {
             if (guardAdmin()) return;
             const sel = document.getElementById('crFacility');
             if (sel) sel.innerHTML = (state.settings.facilities || []).map(f => `<option value="${esc(f.id)}">${esc(f.code)} • ${esc(f.name)}</option>`).join('');
             const sl = document.getElementById('crSessionLabel'); if (sl) sl.value = '';
+            const ts = document.getElementById('crTimeSlots'); if (ts) ts.value = '';
             document.getElementById('createRoomModal').classList.remove('hidden');
         }
         function handleCreateRoom(e) {
             if (guardAdmin(e)) return;
             const rawCourts = document.getElementById('crCourt').value.trim();
             const courtList = rawCourts.split(',').map(s => s.trim()).filter(Boolean);
+            const parsedTimeSlots = parseRoomTimeSlotInput(document.getElementById('crTimeSlots')?.value || '');
+            if (parsedTimeSlots.error) { toast(parsedTimeSlots.error, 'error'); return; }
             const room = {
                 id: 'r_' + Date.now(),
                 code: document.getElementById('crCode').value.trim().toUpperCase(),
@@ -1240,6 +1284,7 @@
                 courtName: courtList.join(', ') || 'Sân 1',
                 courts: courtList.length ? courtList : ['Sân 1'],
                 timeRange: document.getElementById('crTime').value.trim(),
+                timeSlots: parsedTimeSlots.slots,
                 slotMinutes: Math.max(30, Math.min(240, parseInt(document.getElementById('crSlotMinutes')?.value, 10) || 120)),
                 level: document.getElementById('crLevel').value,
                 maxSlots: parseInt(document.getElementById('crMax').value, 10) || 12,
