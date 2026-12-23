@@ -8598,17 +8598,12 @@ function renderGuestHomeCard() {
         id: m.id, raw: m, court: esc(m.courtName || '-'), teamA: teamName(m.teamA), teamB: teamName(m.teamB), score: scoreStr(m.score),
         mine: !!(myAthlete && [...(m.teamA || []), ...(m.teamB || [])].includes(myAthlete.id))
     }));
-    // Người đang chờ ra sân: ưu tiên danh sách lobby chung từ Supabase để
-    // các thiết bị khách nhìn thấy cùng một hàng chờ; vẫn giữ người được chủ sân
-    // thêm thủ công và đánh dấu sẵn sàng.
-    const lobbyWaiting = typeof window.PZLobbyWaitingPlayers === 'function'
-        ? window.PZLobbyWaitingPlayers(s.roomCode || currentRoom.code || '') : [];
-    const waitingById = new Map();
-    athletes.filter(p => !busy.has(p.id) && !p.left && !p.viaLobby && p.manualReady === true)
-        .forEach(p => waitingById.set(String(p.id), p));
-    lobbyWaiting.forEach(p => waitingById.set(String(p.id), p));
-    const waitingPlayers = [...waitingById.values()]
-        .sort((x, y) => (x.lastFinishedAt || 0) - (y.lastFinishedAt || 0));
+    // Hàng chờ TRỰC TIẾP dùng đúng nguồn chung của hệ thống.
+    // getSmartQueue đã hợp nhất state.players với Lobby, bao gồm cả khách
+    // chưa có bản ghi state.players, đồng thời giữ thứ tự ưu tiên ghép trận.
+    const waitingPlayers = (typeof getSmartQueue === 'function' && currentRoom.id)
+        ? getSmartQueue(currentRoom).filter(p => p && p.roomId === currentRoom.id && !p.left)
+        : athletes.filter(p => !busy.has(p.id) && !p.left && !p.viaLobby && p.manualReady === true);
     const upcomingMatches = waitingPlayers;
 
     // Trận đã hoàn thành lấy từ nhật ký (logs kind = match)
