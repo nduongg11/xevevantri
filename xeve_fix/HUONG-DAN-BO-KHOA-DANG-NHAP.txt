@@ -1,0 +1,9 @@
+HUONG DAN BO KHOA DANG NHAP CHU SAN
+
+1. Mo Supabase > SQL Editor.
+2. Mo file database/29_owner_disable_lockout.sql trong goi ZIP nay, dan toan bo noi dung va bam Run.
+3. Tai lai website (Ctrl+F5), sau do dang nhap lai bang email va mat khau chu san.
+
+SQL29 can duoc chay sau SQL21 va SQL28. SQL nay bo khoa 15 phut va xoa trang thai khoa cu. He thong van kiem tra email/mat khau va cap phien chu san 8 gio.
+
+Luu y: bo khoa tang nguy co bi doan mat khau. Hay dung mat khau rieng, manh va khong chia se mat khau trong tin nhan.

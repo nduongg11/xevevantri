@@ -1,0 +1,16 @@
+BAN SUA PUSH - 2 file. Khong co SQL moi.
+
+0. Kiem tra bang (chi doc), chay trong Supabase SQL Editor:
+   select column_name,data_type,is_nullable,column_default from information_schema.columns
+    where table_schema='public' and table_name='pz_push_subscriptions';
+   select pg_get_constraintdef(oid) from pg_constraint where conrelid='public.pz_push_subscriptions'::regclass;
+   Can co: id (tu sinh), court_code, endpoint, p256dh, auth, player_phone, role (kieu text).
+   Neu thieu cot, hoac co cot bat buoc khac khong co gia tri mac dinh: DUNG, gui ket qua lai.
+
+1. SUPABASE: thay supabase/functions/pz-send-push/index.ts, deploy function pz-send-push.
+   Giu nguyen Secrets, Verify JWT = tat.
+   Truoc khi de: neu ban tren Supabase da co 'save_subscription' thi DUNG, gui file do lai.
+2. GITHUB/NETLIFY: thay assets/js/17-push-notifications.js, roi Ctrl+F5.
+3. Chu san dang xuat, dang nhap lai > Thiet lap > BAT PUSH CHU SAN.
+4. Dien thoai khach: bam BAT THONG BAO.
+5. Thu: chu san bam GUI THONG BAO NGAY; khach goi 1 chai nuoc, may chu san phai bao.
