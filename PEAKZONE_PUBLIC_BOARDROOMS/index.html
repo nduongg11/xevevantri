@@ -441,20 +441,13 @@ body.pz-guest-mode #guestHomeCard .pz-guest-checkin-btn {
 body.pz-guest-mode #guestHomeCard .pz-guest-checkin-btn:active { background:#bef264 !important; }
 body.pz-guest-mode #guestHomeCard .overflow-x-auto { -webkit-overflow-scrolling:touch; }
 body.pz-guest-mode #guestHomeCard table { min-width:540px; }
-/* Bố cục trang khách v17: nhóm thao tác rõ cấp bậc, tương phản cao */
-.pz-qa-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-.pz-qa-primary { display:flex; align-items:center; gap:11px; width:100%; min-width:0; min-height:78px; padding:12px 13px; border-radius:16px; border:1px solid transparent; text-align:left; color:#fff !important; box-shadow:0 8px 22px rgba(0,0,0,.22); }
-.pz-qa-primary b { display:block; font-size:clamp(13px,3.5vw,16px); font-weight:950; line-height:1.2; color:#fff !important; }
-.pz-qa-primary small { display:block; margin-top:4px; font-size:10px; font-weight:700; line-height:1.25; color:#f1f5f9 !important; opacity:1; }
-.pz-qa-checkin { background:linear-gradient(135deg,#087f75,#0e9b87); border-color:#42c7b5; }
-.pz-qa-dispatch { background:linear-gradient(135deg,#173d70,#245a93); border-color:#4b83bd; }
-.pz-qa-tile { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-width:0; min-height:70px; padding:10px 6px; border-radius:15px; border:1px solid #34465c; background:#23344a; color:#fff !important; font-size:12px; font-weight:850; line-height:1.25; text-align:center; }
-.pz-qa-tile small { color:#e2e8f0; font-size:10px; font-weight:650; }
-.pz-qa-danger { width:100%; min-height:48px; display:flex; align-items:center; justify-content:center; gap:8px; border:1px solid #e36b7b; border-radius:13px; background:#8f263c; color:#fff !important; font-size:13px; font-weight:900; }
-.pz-qa-primary:active, .pz-qa-tile:active, .pz-qa-danger:active { transform:scale(.985); }
-.pz-qa-primary:disabled { opacity:.56; filter:saturate(.65); cursor:not-allowed; box-shadow:none; }
-.pz-qa-ico { font-size:25px; line-height:1; flex:0 0 auto; }
-body.pz-guest-mode #pzlFab, body.pz-guest-mode #pzGuestOrderFab, body.pz-guest-mode #pzGuestDispatchFab { display:none !important; }
+/* Bố cục trang khách v16: thao tác nhanh, khối thu gọn, khu kết thúc */
+.pz-qa-primary { display:flex; align-items:center; gap:13px; width:100%; min-height:64px; padding:12px 16px; border-radius:17px; border:0; text-align:left; color:#06130d; background:linear-gradient(135deg,#bef264,#2dd4bf); box-shadow:0 8px 22px rgba(45,212,191,.2); }
+.pz-qa-primary b { display:block; font-size:16px; font-weight:900; line-height:1.2; }
+.pz-qa-primary small { display:block; margin-top:2px; font-size:11px; font-weight:700; opacity:.78; }
+.pz-qa-primary:active, .pz-qa-tile:active { transform:scale(.985); }
+.pz-qa-ico { font-size:24px; line-height:1; flex:0 0 auto; }
+.pz-qa-tile { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:78px; padding:10px 6px; border-radius:15px; border:1px solid rgba(148,163,184,.22); background:rgba(15,23,42,.88); color:#e2e8f0; font-size:12px; font-weight:800; line-height:1.25; text-align:center; }
 .pz-fold { border:1px solid rgba(148,163,184,.18); border-radius:15px; background:rgba(15,23,42,.7); padding:0 14px; }
 .pz-fold > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:46px; cursor:pointer; list-style:none; font-size:13px; font-weight:800; color:#e2e8f0; }
 .pz-fold > summary::-webkit-details-marker { display:none; }
@@ -1714,17 +1707,17 @@ body.pz-guest-mode #btnHeaderCreateRoom { display:none !important; }
                     </div>
 
                     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                        <div class="pz-card p-4 border-l-4 border-l-emerald-400"><p class="text-[11px] text-slate-400 uppercase">Doanh thu phát sinh</p><p id="finKpiRev" class="font-display font-extrabold text-2xl text-emerald-400 mt-1">0đ</p><p class="text-[10px] text-slate-500 mt-1">Cùng công thức với ca đã chốt và ca đang mở</p></div>
+                        <div class="pz-card p-4 border-l-4 border-l-emerald-400"><p class="text-[11px] text-slate-400 uppercase">Doanh thu đã thu</p><p id="finKpiRev" class="font-display font-extrabold text-2xl text-emerald-400 mt-1">0đ</p></div>
                         <div class="pz-card p-4 border-l-4 border-l-rose-400"><p class="text-[11px] text-slate-400 uppercase">Tổng chi phí</p><p id="finKpiExp" class="font-display font-extrabold text-2xl text-rose-400 mt-1">0đ</p></div>
-                        <div class="pz-card p-4 border-l-4 border-l-[#2dd4bf]"><p class="text-[11px] text-slate-400 uppercase">Lãi/lỗ theo doanh thu</p><p id="finKpiProfit" class="font-display font-extrabold text-2xl text-[#2dd4bf] mt-1">0đ</p></div>
+                        <div class="pz-card p-4 border-l-4 border-l-[#2dd4bf]"><p class="text-[11px] text-slate-400 uppercase">Lợi nhuận ước tính</p><p id="finKpiProfit" class="font-display font-extrabold text-2xl text-[#2dd4bf] mt-1">0đ</p></div>
                         <div class="pz-card p-4 border-l-4 border-l-amber-400"><p class="text-[11px] text-slate-400 uppercase">Tổng công nợ phải thu</p><p id="finKpiDebt" class="font-display font-extrabold text-2xl text-amber-300 mt-1">0đ</p></div>
                     </div>
 
                     <!-- Revenue breakdown by Court / Room / Staff -->
                     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                        <div class="pz-card p-4 space-y-2"><h3 class="font-display font-bold text-sm text-white">🎾 Lịch sử thu theo sân</h3><div id="finRevByCourt" class="space-y-2 text-xs"></div></div>
-                        <div class="pz-card p-4 space-y-2"><h3 class="font-display font-bold text-sm text-white">🏟️ Lịch sử thu theo phòng</h3><div id="finRevByRoom" class="space-y-2 text-xs"></div></div>
-                        <div class="pz-card p-4 space-y-2"><h3 class="font-display font-bold text-sm text-white">👤 Lịch sử thu theo nhân viên</h3><div id="finRevByStaff" class="space-y-2 text-xs"></div></div>
+                        <div class="pz-card p-4 space-y-2"><h3 class="font-display font-bold text-sm text-white">🎾 Doanh thu theo sân</h3><div id="finRevByCourt" class="space-y-2 text-xs"></div></div>
+                        <div class="pz-card p-4 space-y-2"><h3 class="font-display font-bold text-sm text-white">🏟️ Doanh thu theo phòng</h3><div id="finRevByRoom" class="space-y-2 text-xs"></div></div>
+                        <div class="pz-card p-4 space-y-2"><h3 class="font-display font-bold text-sm text-white">👤 Doanh thu theo nhân viên</h3><div id="finRevByStaff" class="space-y-2 text-xs"></div></div>
                     </div>
 
                     <!-- Expenses list -->
@@ -1764,7 +1757,7 @@ body.pz-guest-mode #btnHeaderCreateRoom { display:none !important; }
                     <div class="pz-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 border-t-2 border-t-amber-400/60">
                         <div>
                             <h2 class="font-display font-extrabold text-lg sm:text-xl text-white">📊 Báo Cáo Hiệu Suất Từng Sân</h2>
-                            <p class="text-xs text-slate-400 mt-0.5">Đối chiếu lịch đặt sân đã xác nhận với thời lượng thi đấu thực tế ghi nhận từ trận đã bắt đầu và kết thúc.</p>
+                            <p class="text-xs text-slate-400 mt-0.5">Biết rõ sân nào hot, sân nào thường xuyên trống, và khung giờ nào mang lại doanh thu tốt nhất.</p>
                         </div>
                         <select id="cpRangeFilter" onchange="renderCourtPerfTab()" class="px-3 py-2 rounded-lg bg-[#142238] border border-[#40516a] text-white text-xs">
                             <option value="7">7 ngày gần nhất</option>
@@ -1777,14 +1770,14 @@ body.pz-guest-mode #btnHeaderCreateRoom { display:none !important; }
 
                     <div class="pz-card p-4 sm:p-5 space-y-3 overflow-x-auto">
                         <h3 class="font-display font-bold text-sm sm:text-base text-white">🎾 Bảng xếp hạng hiệu suất từng sân</h3>
-                        <table class="w-full text-left border-collapse min-w-[1000px]">
-                            <thead><tr class="border-y border-[#40516a] text-[11px] text-slate-400 uppercase"><th class="py-2 px-3">Sân</th><th class="py-2 px-3 text-center">Lượt đặt</th><th class="py-2 px-3 text-center">Giờ đặt</th><th class="py-2 px-3 text-center">Trận thực tế</th><th class="py-2 px-3 text-center">Giờ thi đấu</th><th class="py-2 px-3 text-center">Lấp đầy lịch đặt*</th><th class="py-2 px-3 text-right">Doanh thu đặt sân</th><th class="py-2 px-3 text-right">Thu / giờ đặt</th><th class="py-2 px-3 text-center">Đánh giá</th></tr></thead>
+                        <table class="w-full text-left border-collapse min-w-[700px]">
+                            <thead><tr class="border-y border-[#40516a] text-[11px] text-slate-400 uppercase"><th class="py-2 px-3">Sân</th><th class="py-2 px-3 text-center">Tổng lượt / trận</th><th class="py-2 px-3 text-center">Tổng giờ dùng</th><th class="py-2 px-3 text-center">Tỷ lệ lấp đầy</th><th class="py-2 px-3 text-right">Doanh thu sân</th><th class="py-2 px-3 text-right">Doanh thu / giờ</th><th class="py-2 px-3 text-center">Đánh giá</th></tr></thead>
                             <tbody id="cpCourtTableBody" class="divide-y divide-[#40516a]/70 text-xs"></tbody>
                         </table>
                     </div>
 
                     <div class="pz-card p-4 sm:p-5 space-y-3">
-                        <h3 class="font-display font-bold text-sm sm:text-base text-white">🔥 Hoạt động theo giờ (06:00–22:00)</h3><p class="text-[11px] text-slate-400">Giờ thi đấu tính từ thời điểm bắt đầu/kết thúc trận có ghi nhận thực tế. Lịch đặt và doanh thu đặt sân được hiển thị riêng, không cộng giả định doanh thu từ mỗi trận. Tỷ lệ lấp đầy lịch đặt dùng khung kế hoạch 06:00–22:00 (16 giờ/ngày).</p>
+                        <h3 class="font-display font-bold text-sm sm:text-base text-white">🔥 Doanh thu &amp; mật độ sử dụng theo khung giờ vàng (06:00 – 22:00)</h3>
                         <div id="cpHourlyBars" class="space-y-2.5 text-xs"></div>
                     </div>
                 </section>
@@ -7645,8 +7638,7 @@ body.pz-guest-mode #btnHeaderCreateRoom { display:none !important; }
             const exp = expInMonth.reduce((s, e) => s + num(e.amount), 0);
             const profit = rev - exp;
             const debt = state.players.filter(p => p.approved !== false).reduce((s, p) => s + billOf(p).due, 0)
-                + state.bookings.filter(b => b.status !== 'cancelled').reduce((s, b) => s + Math.max(0, num(b.netAmount) - num(b.paidAmount)), 0)
-                + state.memberships.reduce((s, m) => s + Math.max(0, num(m.totalAmount, num(state.memberPlans.find(x => x.id === m.planId)?.price, num(m.paidAmount))) - num(m.paidAmount)), 0);
+                + state.bookings.filter(b => b.status !== 'cancelled').reduce((s, b) => s + Math.max(0, num(b.netAmount) - num(b.paidAmount)), 0);
 
             document.getElementById('finKpiRev').textContent = fmtMoney(rev);
             document.getElementById('finKpiExp').textContent = fmtMoney(exp);
@@ -7705,146 +7697,76 @@ body.pz-guest-mode #btnHeaderCreateRoom { display:none !important; }
         function renderCourtPerfTab() {
             ensureGroupCState(state);
             const rangeVal = document.getElementById('cpRangeFilter')?.value || '30';
-            const days = rangeVal === 'all' ? 1 : Math.max(1, parseInt(rangeVal, 10));
+            const days = rangeVal === 'all' ? 30 : Math.max(1, parseInt(rangeVal, 10));
             const cutoff = rangeVal === 'all' ? '0000-00-00' : dayAdd(dayKeyOf(Date.now()), -(days - 1));
+            const openHoursPerDay = 16; // 06:00 - 22:00
+
             const courtMap = {};
             const ensureC = name => {
                 const k = String(name || 'Sân 1').trim();
-                if (!courtMap[k]) courtMap[k] = { name: k, bookingCount: 0, bookingHours: 0, bookingRevenue: 0, actualMatches: 0, actualHours: 0 };
+                if (!courtMap[k]) courtMap[k] = { name: k, count: 0, hours: 0, revenue: 0 };
                 return courtMap[k];
             };
             (state.courts || []).forEach(c => ensureC(c.name));
+
             const hourly = {};
-            for (let h = 6; h < 22; h++) hourly[h] = { hour: h, bookingCount: 0, bookingMinutes: 0, bookingRevenue: 0, actualStarts: 0, actualMinutes: 0 };
-            const mins = v => {
-                const m = String(v || '').match(/^(\d{1,2}):(\d{2})/);
-                if (!m) return null;
-                const hh = Number(m[1]), mm = Number(m[2]);
-                return hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 ? hh * 60 + mm : null;
-            };
-            const dayStart = d => {
-                const a = String(d || '').split('-').map(Number);
-                if (a.length !== 3 || !a.every(Number.isFinite)) return NaN;
-                return new Date(a[0], a[1] - 1, a[2], 0, 0, 0, 0).getTime();
-            };
-            const addIntervalToHours = (startTs, endTs, key, amount) => {
-                if (!(Number.isFinite(startTs) && Number.isFinite(endTs) && endTs > startTs)) return;
-                let cursor = startTs;
-                while (cursor < endTs) {
-                    const d = new Date(cursor), h = d.getHours();
-                    const next = new Date(d); next.setMinutes(0, 0, 0); next.setHours(next.getHours() + 1);
-                    const stop = Math.min(endTs, next.getTime()), overlapMin = Math.max(0, (stop - cursor) / 60000);
-                    if (hourly[h]) {
-                        if (key === 'actual') hourly[h].actualMinutes += overlapMin;
-                        else {
-                            hourly[h].bookingMinutes += overlapMin;
-                            hourly[h].bookingRevenue += amount * (overlapMin / ((endTs - startTs) / 60000));
-                        }
-                    }
-                    cursor = stop;
-                }
-            };
+            for (let h = 6; h < 22; h++) hourly[h] = { hour: h, count: 0, revenue: 0 };
 
-            // Booking records are real confirmed reservations, kept separate from actual play time.
-            (state.bookings || []).filter(b => b.status !== 'cancelled' && String(b.date || '') >= cutoff).forEach(b => {
+            // From bookings
+            state.bookings.filter(b => b.status !== 'cancelled' && b.date >= cutoff).forEach(b => {
                 const c = ensureC(b.courtName);
-                const amount = Math.max(0, num(b.netAmount, num(b.paidAmount)));
-                c.bookingCount++; c.bookingRevenue += amount;
-                const startMin = mins(b.start), endMin = mins(b.end);
-                if (startMin !== null && endMin !== null && endMin > startMin) {
-                    const duration = endMin - startMin;
-                    c.bookingHours += duration / 60;
-                    const base = dayStart(b.date);
-                    if (Number.isFinite(base)) {
-                        const firstHour = Math.floor(startMin / 60);
-                        if (hourly[firstHour]) hourly[firstHour].bookingCount++;
-                        addIntervalToHours(base + startMin * 60000, base + endMin * 60000, 'booking', amount);
-                    }
-                }
+                c.count++; c.hours += num(b.hours, 1); c.revenue += num(b.netAmount, 0);
+                const sh = parseInt(String(b.start || '18:00').split(':')[0], 10);
+                if (hourly[sh]) { hourly[sh].count++; hourly[sh].revenue += num(b.netAmount, 0); }
             });
 
-            // Actual play intervals come only from timestamped matches: startedAt -> completion timestamp.
-            // No assumed 30-minute duration and no synthetic ticket revenue are added here.
-            const seenMatches = new Set();
-            const actualIntervals = [];
-            (state.logs || []).filter(l => !l.undone && !l.cancelled && l.kind === 'match' && l.match && l.match.startedAt && l.ts).forEach(l => {
-                const id = String(l.matchId || l.match.id || l.id || '');
-                if (id && seenMatches.has(id)) return;
-                const s = num(l.match.startedAt), e = num(l.ts);
-                if (!(s > 0 && e > s && (e - s) <= 8 * 60 * 60 * 1000) || dayKeyOf(s) < cutoff) return;
-                if (id) seenMatches.add(id);
-                actualIntervals.push({ id, court: l.courtName || l.match.courtName || 'Sân 1', start: s, end: e, active: false });
-            });
-            (state.matches || []).forEach(m => {
-                const id = String(m.id || '');
-                if (id && seenMatches.has(id)) return;
-                const s = num(m.startedAt), e = Date.now();
-                if (!(s > 0 && e > s && (e - s) <= 8 * 60 * 60 * 1000) || dayKeyOf(s) < cutoff) return;
-                if (id) seenMatches.add(id);
-                actualIntervals.push({ id, court: m.courtName || 'Sân 1', start: s, end: e, active: true });
-            });
-            actualIntervals.forEach(m => {
-                const c = ensureC(m.court);
-                const hours = (m.end - m.start) / 3600000;
-                c.actualMatches++; c.actualHours += hours;
-                const startHour = new Date(m.start).getHours();
-                if (hourly[startHour]) hourly[startHour].actualStarts++;
-                addIntervalToHours(m.start, m.end, 'actual', 0);
+            // From match logs (est 0.5h per match)
+            state.logs.filter(l => !l.undone && !l.cancelled && l.kind === 'match' && (!l.day || l.day >= cutoff)).forEach(l => {
+                const c = ensureC(l.courtName || 'Sân 1');
+                c.count++; c.hours += 0.5;
+                const rm = getRoom(l.roomId);
+                const estRev = rm ? Math.round(num(rm.ticketPrice, 60000) * 0.5) : 30000;
+                c.revenue += estRev;
+                const ts = num(l.ts);
+                const h = ts ? new Date(ts).getHours() : 18;
+                if (hourly[h]) { hourly[h].count++; hourly[h].revenue += estRev; }
             });
 
-            const hasActual = actualIntervals.length > 0;
-            const observedDates = [
-                ...(state.bookings || []).filter(b => b.status !== 'cancelled' && String(b.date || '') >= cutoff).map(b => String(b.date || '')).filter(Boolean),
-                ...actualIntervals.map(m => dayKeyOf(m.start))
-            ].sort();
-            const periodStart = rangeVal === 'all' ? (observedDates[0] || dayKeyOf(Date.now())) : cutoff;
-            const periodDays = Math.max(1, Math.ceil((dayStart(dayKeyOf(Date.now())) - dayStart(periodStart)) / 86400000) + 1);
             const rows = Object.values(courtMap).map(c => {
-                // Reservation occupancy uses the explicitly displayed 06:00–22:00 planning window.
-                c.bookingUtil = Math.min(100, Math.round((c.bookingHours / Math.max(1, 16 * periodDays)) * 100));
-                c.bookingRevPerHour = c.bookingHours > 0 ? Math.round(c.bookingRevenue / c.bookingHours) : 0;
+                c.util = Math.min(100, Math.round((c.hours / Math.max(1, openHoursPerDay * days)) * 100));
+                c.revPerHr = c.hours > 0 ? Math.round(c.revenue / c.hours) : 0;
                 return c;
-            }).sort((a, b) => (hasActual ? b.actualHours - a.actualHours : b.bookingHours - a.bookingHours) || b.bookingRevenue - a.bookingRevenue);
+            }).sort((a, b) => b.revenue - a.revenue || b.hours - a.hours);
+
             const hot = rows[0];
-            const cold = [...rows].sort((a, b) => (hasActual ? a.actualHours - b.actualHours : a.bookingHours - b.bookingHours))[0];
-            const hoursList = Object.values(hourly);
-            const peakHr = [...hoursList].sort((a, b) => hasActual ? b.actualMinutes - a.actualMinutes || b.actualStarts - a.actualStarts : b.bookingMinutes - a.bookingMinutes || b.bookingCount - a.bookingCount)[0];
-            const peakLabel = peakHr ? `${String(peakHr.hour).padStart(2,'0')}:00 – ${String(peakHr.hour+1).padStart(2,'0')}:00` : '—';
-            const peakDetail = !peakHr ? '' : hasActual
-                ? `${Math.round(peakHr.actualMinutes)} phút thi đấu thực tế · ${peakHr.actualStarts} trận bắt đầu`
-                : `${Math.round(peakHr.bookingMinutes)} phút đã đặt · ${peakHr.bookingCount} lượt đặt`;
+            const cold = [...rows].sort((a, b) => a.hours - b.hours)[0];
+            const peakHr = Object.values(hourly).sort((a, b) => b.revenue - a.revenue)[0];
+
             document.getElementById('cpHighlightsGrid').innerHTML = `
-                <div class="pz-card p-4 border-l-4 border-l-[#2dd4bf]"><p class="text-[11px] text-[#2dd4bf] font-bold uppercase">${hasActual ? '🎾 Sân thi đấu thực tế nhiều nhất' : '🗓️ Sân có nhiều giờ đặt nhất'}</p><p class="font-display font-extrabold text-xl text-white mt-1">${hot ? esc(hot.name) : '—'}</p><p class="text-xs text-slate-400 mt-0.5">${hot ? (hasActual ? `${hot.actualHours.toFixed(1)} giờ thi đấu · ${hot.actualMatches} trận` : `${hot.bookingHours.toFixed(1)} giờ đặt · ${hot.bookingCount} lượt đặt`) : ''}</p></div>
-                <div class="pz-card p-4 border-l-4 border-l-amber-400"><p class="text-[11px] text-amber-300 font-bold uppercase">${hasActual ? '📉 Sân ít thời lượng thi đấu nhất' : '📉 Sân ít giờ đặt nhất'}</p><p class="font-display font-extrabold text-xl text-white mt-1">${cold ? esc(cold.name) : '—'}</p><p class="text-xs text-slate-400 mt-0.5">${cold ? (hasActual ? `${cold.actualHours.toFixed(1)} giờ thực tế · ${cold.actualMatches} trận` : `${cold.bookingHours.toFixed(1)} giờ đặt · ${cold.bookingCount} lượt`) : ''}</p></div>
-                <div class="pz-card p-4 border-l-4 border-l-[#22d3ee]"><p class="text-[11px] text-[#22d3ee] font-bold uppercase">${hasActual ? '🔥 Giờ thi đấu thực tế cao điểm' : '🗓️ Khung giờ đặt sân nhiều nhất'}</p><p class="font-display font-extrabold text-xl text-white mt-1">${peakHr ? peakLabel : 'Chưa có dữ liệu'}</p><p class="text-xs text-slate-400 mt-0.5">${peakDetail}</p></div>`;
+                <div class="pz-card p-4 border-l-4 border-l-[#2dd4bf]"><p class="text-[11px] text-[#2dd4bf] font-bold uppercase">🔥 Sân sử dụng nhiều nhất</p><p class="font-display font-extrabold text-xl text-white mt-1">${hot ? esc(hot.name) : '—'}</p><p class="text-xs text-slate-400 mt-0.5">${hot ? `${hot.hours.toFixed(1)}h • Doanh thu ${fmtMoney(hot.revenue)}` : ''}</p></div>
+                <div class="pz-card p-4 border-l-4 border-l-amber-400"><p class="text-[11px] text-amber-300 font-bold uppercase">⚠️ Sân thường xuyên trống</p><p class="font-display font-extrabold text-xl text-white mt-1">${cold ? esc(cold.name) : '—'}</p><p class="text-xs text-slate-400 mt-0.5">${cold ? `Mới dùng ${cold.hours.toFixed(1)}h (${cold.util}% lấp đầy)` : ''}</p></div>
+                <div class="pz-card p-4 border-l-4 border-l-[#22d3ee]"><p class="text-[11px] text-[#22d3ee] font-bold uppercase">💰 Khung giờ doanh thu tốt nhất</p><p class="font-display font-extrabold text-xl text-white mt-1">${peakHr && peakHr.revenue > 0 ? `${String(peakHr.hour).padStart(2,'0')}:00 – ${String(peakHr.hour+1).padStart(2,'0')}:00` : 'Chưa có dữ liệu'}</p><p class="text-xs text-slate-400 mt-0.5">${peakHr && peakHr.revenue > 0 ? `${fmtMoney(peakHr.revenue)} (${peakHr.count} lượt)` : ''}</p></div>`;
 
             document.getElementById('cpCourtTableBody').innerHTML = rows.map(c => {
-                const score = hasActual ? c.actualHours : c.bookingHours;
-                const tag = score >= 30 ? '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">Hoạt động cao</span>'
-                    : score >= 10 ? '<span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-bold">Ổn định</span>'
-                    : '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">Ít dữ liệu</span>';
+                const tag = c.util >= 60 ? '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">Sân hot</span>'
+                    : c.util >= 25 ? '<span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-bold">Ổn định</span>'
+                    : '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">Cần đẩy khuyến mãi</span>';
                 return `<tr>
                     <td class="py-2.5 px-3 font-bold text-white">${esc(c.name)}</td>
-                    <td class="py-2.5 px-3 text-center font-mono">${c.bookingCount}</td>
-                    <td class="py-2.5 px-3 text-center font-mono">${c.bookingHours.toFixed(1)}h</td>
-                    <td class="py-2.5 px-3 text-center font-mono text-[#22d3ee]">${c.actualMatches}</td>
-                    <td class="py-2.5 px-3 text-center font-mono text-emerald-300">${c.actualHours.toFixed(2)}h</td>
-                    <td class="py-2.5 px-3 text-center font-mono">${c.bookingUtil}%</td>
-                    <td class="py-2.5 px-3 text-right font-mono text-[#2dd4bf] font-bold">${fmtMoney(c.bookingRevenue)}</td>
-                    <td class="py-2.5 px-3 text-right font-mono">${fmtMoney(c.bookingRevPerHour)}/h</td>
+                    <td class="py-2.5 px-3 text-center font-mono">${c.count}</td>
+                    <td class="py-2.5 px-3 text-center font-mono text-[#22d3ee]">${c.hours.toFixed(1)}h</td>
+                    <td class="py-2.5 px-3 text-center font-mono font-bold">${c.util}%</td>
+                    <td class="py-2.5 px-3 text-right font-mono text-[#2dd4bf] font-bold">${fmtMoney(c.revenue)}</td>
+                    <td class="py-2.5 px-3 text-right font-mono">${fmtMoney(c.revPerHr)}/h</td>
                     <td class="py-2.5 px-3 text-center">${tag}</td>
                 </tr>`;
-            }).join('') || '<tr><td colspan="9" class="py-5 text-center text-slate-500">Chưa có dữ liệu đặt sân hoặc trận có thời điểm bắt đầu/kết thúc.</td></tr>';
+            }).join('');
 
-            const maxValue = Math.max(1, ...hoursList.map(h => hasActual ? h.actualMinutes : h.bookingMinutes));
-            document.getElementById('cpHourlyBars').innerHTML = hoursList.map(h => {
-                const val = hasActual ? h.actualMinutes : h.bookingMinutes;
-                const pct = val > 0 ? Math.max(4, Math.round((val / maxValue) * 100)) : 0;
-                const sub = hasActual
-                    ? `${Math.round(h.actualMinutes)} phút đấu · ${h.actualStarts} trận bắt đầu · ${h.bookingCount} lượt đặt · ${fmtMoney(h.bookingRevenue)}`
-                    : `${Math.round(h.bookingMinutes)} phút đặt · ${h.bookingCount} lượt đặt · ${fmtMoney(h.bookingRevenue)}`;
+            const maxRev = Math.max(1, ...Object.values(hourly).map(h => h.revenue));
+            document.getElementById('cpHourlyBars').innerHTML = Object.values(hourly).map(h => {
+                const pct = h.revenue > 0 ? Math.max(4, Math.round((h.revenue / maxRev) * 100)) : 0;
                 return `<div class="space-y-0.5">
-                    <div class="flex justify-between gap-2"><span>${String(h.hour).padStart(2,'0')}:00 – ${String(h.hour+1).padStart(2,'0')}:00</span><span class="font-mono text-right">${sub}</span></div>
+                    <div class="flex justify-between"><span>${String(h.hour).padStart(2,'0')}:00 – ${String(h.hour+1).padStart(2,'0')}:00</span><span class="font-mono"><b class="text-[#2dd4bf]">${fmtMoney(h.revenue)}</b> <span class="text-slate-500">(${h.count} lượt)</span></span></div>
                     <div class="h-2 rounded-full bg-[#142238] border border-[#40516a] overflow-hidden"><div class="h-full rounded-full pz-progress-bar" style="width:${pct}%"></div></div>
                 </div>`;
             }).join('');
@@ -8793,7 +8715,7 @@ function renderGuestHomeCard() {
                     <div class="text-[10px] text-slate-400 truncate">${esc(s.courtName || s.courtCode || 'Sân Pickleball')} · ${esc(currentRoom.name || s.roomCode || 'Phòng chơi')}</div>
                 </div>
             </div>
-            <button onclick="if(typeof logout==='function') logout()" class="pz-guest-logout">Đăng xuất</button>
+            <button onclick="if(typeof logout==='function') logout()" class="pz-guest-logout">Thoát</button>
         </header>
         <section class="pz-guest-welcome">
             <div class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-cyan-300">
@@ -8816,16 +8738,11 @@ ${currentRoom.id ? `<p class="text-[11px] text-cyan-200 mt-1.5">🎟️ Vé <b>$
                 if (myAthlete) return `<div class="text-lg font-bold text-white">⏳ Bạn đang chờ ra sân</div><div class="text-sm text-slate-300">${waitingPlayers.length} người đang chờ</div>`;
                 return '<div class="text-base text-slate-300">Bạn chưa có trong danh sách chơi của phòng.</div>'; })()}
         </section>
-        <section class="space-y-2.5" aria-label="Thao tác nhanh">
-            <div class="pz-qa-row">
-                <button type="button" onclick="openGuestPersonalCheckin()" class="pz-qa-primary pz-qa-checkin"><span class="pz-qa-ico">📸</span><span><b>CHECK-IN</b><small>Mở thẻ điểm danh cá nhân</small></span></button>
-                <button type="button" onclick="window.PZOpenGuestDispatch ? window.PZOpenGuestDispatch() : toast('Điều phối trận chưa sẵn sàng. Hãy tải lại trang.','error')" class="pz-qa-primary pz-qa-dispatch" ${(!myAthlete || myPending) ? 'disabled aria-disabled="true"' : ''}><span class="pz-qa-ico">🎛️</span><span><b>ĐIỀU PHỐI TRẬN</b><small>Ghép ngay · ghép thủ công · tự động</small></span></button>
+        <section class="space-y-2.5">
+            <div class="grid grid-cols-1 gap-2.5">
+                
+                <button type="button" onclick="openGuestPersonalCheckin()" class="pz-qa-tile"><span class="pz-qa-ico">📷</span>Thẻ check-in</button>
             </div>
-            <div class="pz-qa-row">
-                <button type="button" onclick="window.PZLobbyOpen ? window.PZLobbyOpen() : toast('Sảnh chờ chưa tải xong.','error')" class="pz-qa-tile"><span class="pz-qa-ico">⏳</span>Vào sảnh chờ<small>Điểm danh và xem hàng chờ</small></button>
-                <button type="button" onclick="window.PZOpenGuestOrder ? window.PZOpenGuestOrder() : toast('Chức năng gọi đồ chưa sẵn sàng.','error')" class="pz-qa-tile"><span class="pz-qa-ico">🥤</span>Gọi đồ<small>Gọi nước / vật phẩm</small></button>
-            </div>
-            <button type="button" onclick="window.vtLeave ? window.vtLeave() : toast('Chức năng thoát phòng chưa sẵn sàng.','error')" class="pz-qa-danger">↪ Thoát phòng</button>
         </section>
         ${currentRoom.id && (typeof courtsOfRoom === 'function') ? `<section><details class="pz-fold">
             <summary>🏓 Chế độ đánh từng sân (Đơn / Đôi)</summary>
@@ -9838,8 +9755,6 @@ pzAfter('renderAll',function(){if(owner())setTimeout(()=>{if(document.getElement
     return { now, last, startTs, booking, membership, bookingCollected, membershipCollected, bookingNow, memberNow, bookingRevenueNow, membershipRevenueNow, onlineMap, roomOnline, exps, expenses, revenue, collected, due,
       roomRevenue: now.revenue, roomCollected: now.collected, opening: last ? num(last.cashKept) : 0 };
   }
-  // Finance and shift-close screen must consume this same open-shift calculation.
-  window.PZGetOpenShiftFinancials = calc;
 
   // ---------- Modal chốt ca ----------
   function ensureModal() {
@@ -9889,7 +9804,7 @@ pzAfter('renderAll',function(){if(owner())setTimeout(()=>{if(document.getElement
         ${row('Tổng doanh thu ca', money(c.revenue), 'text-[#2dd4bf]')}${row('Đã thu thực tế', money(c.collected), 'text-emerald-400')}
         <div class="flex justify-between py-1 text-sm"><span class="text-slate-400">↳ Chuyển khoản / QR</span><b id="pzTopTransfer" class="font-mono text-[#22d3ee]">${money(c.roomOnline)}</b></div>
         <div class="flex justify-between py-1 text-sm"><span class="text-slate-400">↳ Tiền mặt</span><b id="pzTopCash" class="font-mono text-slate-200">${money(c.collected - c.roomOnline)}</b></div>
-        ${row('Chi phí trong ca', '− ' + money(c.expenses), 'text-rose-300')}${row('Lãi/lỗ theo doanh thu (phát sinh − chi phí)', money(c.revenue - c.expenses), 'text-[#2dd4bf]')}${row('Dòng tiền sau chi phí (đã thu − chi phí)', money(c.collected - c.expenses), 'text-cyan-300')}
+        ${row('Chi phí trong ca', '− ' + money(c.expenses), 'text-rose-300')}${row('Doanh thu thuần (đã thu − chi phí)', money(c.collected - c.expenses), 'text-[#2dd4bf]')}
         ${expList ? '<div class="mt-1">' + expList + '</div>' : ''}
       </div>
       <div class="grid grid-cols-2 gap-2">
@@ -9923,7 +9838,7 @@ pzAfter('renderAll',function(){if(owner())setTimeout(()=>{if(document.getElement
       byRoom: Object.entries(now.byRoom).map(([id, v]) => ({ id, code: v.code, revenue: v.revenue, collected: v.collected })),
       stock: state.waterProducts.map(w => ({ name: w.name, qty: stockOf(w) })), archived: 0,
       src: { room: c.roomRevenue, roomCollected: c.roomCollected, booking: c.booking, membership: c.membership },
-      transfer: k.transfer, cashIn: k.cashIn, expenses: c.expenses, net: c.collected - c.expenses, operatingProfit: c.revenue - c.expenses, cashNet: c.collected - c.expenses,
+      transfer: k.transfer, cashIn: k.cashIn, expenses: c.expenses, net: c.collected - c.expenses,
       expList: c.exps.map(e => ({ date: String(e.date || ''), title: String(e.title || e.category || '').slice(0, 60), amount: num(e.amount) })),
       expIds: c.exps.map(e => e.id),
       cashOpening: k.opening, cashExpected: k.cashExpected, cashCounted: k.hasCount ? k.counted : null, cashDiff: k.hasCount ? k.diff : null, cashKept: kept,
@@ -9940,7 +9855,7 @@ pzAfter('renderAll',function(){if(owner())setTimeout(()=>{if(document.getElement
       state.players = state.players.filter(p => !ids.has(p.id)); shift.archived = settled.length;
     }
     state.shifts.unshift(shift); if (state.shifts.length > 400) state.shifts.length = 400;
-    addAuditLog(`Chốt ca (khóa): doanh thu phát sinh ${money(c.revenue)}, đã thu ${money(c.collected)}, chi phí ${money(c.expenses)}, lãi/lỗ ${money(shift.operatingProfit)}, dòng tiền sau chi ${money(shift.cashNet)}` + (k.hasCount ? `, kiểm đếm ${money(k.counted)} (chênh ${k.diff > 0 ? '+' : ''}${money(k.diff)})` : ', chưa kiểm đếm tiền mặt'));
+    addAuditLog(`Chốt ca (khóa): doanh thu ${money(c.revenue)}, đã thu ${money(c.collected)}, chi phí ${money(c.expenses)}, thuần ${money(shift.net)}` + (k.hasCount ? `, kiểm đếm ${money(k.counted)} (chênh ${k.diff > 0 ? '+' : ''}${money(k.diff)})` : ', chưa kiểm đếm tiền mặt'));
     saveState(); pzCloseCancel(); renderAll(); toast('Đã chốt & khóa ca!', 'success');
     pzPrintShift(shift.id);
   };
@@ -9960,7 +9875,6 @@ pzAfter('renderAll',function(){if(owner())setTimeout(()=>{if(document.getElement
     sh.history.push({ t: new Date().toLocaleString('vi-VN'), act: 'edit', from: old, to: `${rev}/${col}/${lost}`, reason });
     sh.revenue = rev; sh.collected = col; sh.bottlesLost = lost; sh.edited = true;
     if (sh.net !== undefined) sh.net = col - num(sh.expenses);
-    sh.operatingProfit = rev - num(sh.expenses); sh.cashNet = col - num(sh.expenses);
     addAuditLog(`Sửa ca ${sh.time}: doanh thu/đã thu/chai ${old} → ${rev}/${col}/${lost}. Lý do: ${reason}`);
     saveState(); renderAll(); toast('Đã sửa ca.', 'success');
   };
@@ -9997,8 +9911,7 @@ pzAfter('renderAll',function(){if(owner())setTimeout(()=>{if(document.getElement
       ['Tổng doanh thu ca', s.revenue], ['Đã thu thực tế', s.collected], ['Chưa thu (chuyển ca sau)', s.due], [],
       ['PHƯƠNG THỨC THU', ''], ['Chuyển khoản / QR', s.transfer ?? ''], ['Tiền mặt', s.cashIn ?? ''], [],
       ['CHI PHÍ', ''], ...((s.expList || []).map(e => [(e.date ? e.date + ' - ' : '') + e.title, e.amount])), ['Tổng chi phí', s.expenses ?? 0],
-      ['LÃI/LỖ THEO DOANH THU (phát sinh − chi)', s.operatingProfit ?? (s.revenue - num(s.expenses))],
-      ['DÒNG TIỀN SAU CHI PHÍ (đã thu − chi)', s.cashNet ?? s.net ?? (s.collected - num(s.expenses))], [],
+      ['DOANH THU THUẦN (thu − chi)', s.net ?? (s.collected - num(s.expenses))], [],
       ['ĐỐI SOÁT TIỀN MẶT', ''], ['Quỹ đầu ca', s.cashOpening ?? ''], ['Tiền mặt hệ thống tính', s.cashExpected ?? ''], ['Tiền mặt đếm được', s.cashCounted ?? 'Chưa kiểm đếm'],
       ['Chênh lệch', s.cashDiff ?? ''], ['Để lại két', s.cashKept ?? ''], ['Ghi chú', s.note || '']
     ];
@@ -11092,26 +11005,27 @@ pzAfter('renderAll',function(){if(guest())setTimeout(renderGuestPublic,0);if(isO
     saveState(); renderAll();
   }
 
-  /* Finance KPI = ca đã khóa + ca đang mở, dùng chung calc() với màn hình Chốt ca. */
+  /* Doanh thu trang tài chính = các ca đã chốt + ca đang mở */
   const fin0=window.renderFinanceTab;
   if(fin0)renderFinanceTab=function(){
     fin0.apply(this,arguments);
     const v=id=>document.getElementById(id)?.value||'';
     const el=document.getElementById('finKpiRev'); if(!el)return;
-    const mode=v('finMode');
-    const pref=mode==='day'?v('finDayFilter'):mode==='month'?v('finMonthFilter'):mode==='year'?v('finYearFilter'):'';
-    const inPeriod=t=>!pref||day(t).startsWith(pref);
-    const shifts=state.shifts||[];
-    let revenue=shifts.filter(s=>s.ts&&inPeriod(s.ts)).reduce((a,s)=>a+n(s.revenue),0);
-    let expenses=shifts.filter(s=>s.ts&&inPeriod(s.ts)).reduce((a,s)=>a+n(s.expenses),0);
-    if(inPeriod(Date.now()) && typeof window.PZGetOpenShiftFinancials==='function'){
-      const open=window.PZGetOpenShiftFinancials();
-      revenue+=n(open.revenue);
-      expenses+=n(open.expenses);
+    const shown=el.textContent;
+    const m=v('finMode');
+    const pref=m==='day'?v('finDayFilter'):m==='month'?v('finMonthFilter'):m==='year'?v('finYearFilter'):'';
+    const inP=t=>!pref||day(t).startsWith(pref);
+    const shifts=state.shifts||[], last=shifts[0];
+    let rev=shifts.filter(s=>s.ts&&inP(s.ts)).reduce((a,s)=>a+n(s.revenue),0);
+    if(inP(Date.now())){
+      const sum=(a,f)=>a.reduce((x,y)=>x+n(y[f]),0);
+      rev+=shiftNow().revenue
+        +sum((state.bookings||[]).filter(b=>b.status!=='cancelled'),'netAmount')-n(last?.snap?.bookingRevenue ?? last?.snap?.booking)
+        +(state.memberships||[]).reduce((a,m)=>a+n(m.totalAmount ?? state.memberPlans.find(p=>p.id===m.planId)?.price ?? m.paidAmount),0)-n(last?.snap?.membershipRevenue ?? last?.snap?.membership);
     }
-    el.textContent=fmtMoney(revenue);
-    const ex=document.getElementById('finKpiExp'); if(ex)ex.textContent=fmtMoney(expenses);
-    const pf=document.getElementById('finKpiProfit'); if(pf)pf.textContent=fmtMoney(revenue-expenses);
+    el.textContent=fmtMoney(rev);
+    const exp=n((document.getElementById('finKpiExp')?.textContent||'').replace(/\D/g,''));
+    const pf=document.getElementById('finKpiProfit'); if(pf)pf.textContent=fmtMoney(rev-exp);
   };
 
   /* Giá vé / giá gói do chủ sân nhập */
@@ -11165,9 +11079,9 @@ const bill1=billOf;
   /* Khách tự thoát phòng, kể cả khi còn nợ */
   const me=()=>session?.role==='guest'&&d(session.phone)?(state.players||[]).find(p=>d(p.phone)===d(session.phone)&&(!session.roomId||p.roomId===session.roomId)):null;
   const btn=document.createElement('button');
-  btn.type='button'; btn.textContent='🚪 Thoát phòng'; btn.onclick=()=>window.vtLeave();
+  btn.type='button'; btn.textContent='🚪 Thoát phòng'; btn.onclick=()=>{ if(typeof window.PZGuestExitRoom==='function') return window.PZGuestExitRoom(); if(typeof window.vtLeave==='function') return window.vtLeave(); toast('Chức năng thoát phòng chưa tải xong. Vui lòng tải lại trang.', 'error'); };
   btn.style.cssText='display:none;position:fixed;right:12px;bottom:calc(128px + env(safe-area-inset-bottom,0px));z-index:10002;background:#e11d48;color:#fff;font-weight:700;font-size:13px;padding:8px 12px;border-radius:999px';
-  btn.onclick=()=>window.vtLeave();
+  btn.onclick=()=>{ if(typeof window.PZGuestExitRoom==='function') return window.PZGuestExitRoom(); if(typeof window.vtLeave==='function') return window.vtLeave(); toast('Chức năng thoát phòng chưa tải xong. Vui lòng tải lại trang.', 'error'); };
   document.body.appendChild(btn);
   setInterval(()=>{btn.style.display=me()?'block':'none';},1000);
 
@@ -11275,9 +11189,9 @@ window.escapeHtmlVt=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+
 const f0=renderFinanceTab;renderFinanceTab=function(){f0.apply(this,arguments);draw();};
 
 /* Khách gọi món */
-const fab=(t,bottom,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.style.cssText=`display:none;position:fixed;right:12px;bottom:calc(${bottom}px + env(safe-area-inset-bottom,0px));z-index:10002;background:#16a34a;color:#fff;font-weight:700;font-size:13px;padding:8px 12px;border-radius:999px`;b.onclick=fn;document.body.appendChild(b);setInterval(()=>b.style.display=me()?'block':'none',1000);return b;};
+const fab=(t,bottom,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.style.cssText=`display:none;position:fixed;right:12px;bottom:calc(${bottom}px + env(safe-area-inset-bottom,0px));z-index:10002;background:#16a34a;color:#fff;font-weight:700;font-size:13px;padding:8px 12px;border-radius:999px`;b.onclick=fn;document.body.appendChild(b);setInterval(()=>b.style.display=me()?'block':'none',1000);};
 const dlg=html=>{const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:10040;background:#000b;display:flex;align-items:center;justify-content:center;padding:16px';d.innerHTML=`<div style="background:#142238;color:#fff;border-radius:16px;padding:16px;width:100%;max-width:340px;max-height:90%;overflow:auto;text-align:center">${html}<p><button type="button" data-x style="margin-top:10px">Đóng</button></p></div>`;d.querySelector('[data-x]').onclick=()=>d.remove();document.body.appendChild(d);return d;};
-const guestOrderFab=fab('🥤 Gọi nước / vật phẩm',236,()=>{const css='style="width:100%;color:#000;padding:8px;margin:4px 0;border-radius:8px"';
+fab('🥤 Gọi nước / vật phẩm',236,()=>{const css='style="width:100%;color:#000;padding:8px;margin:4px 0;border-radius:8px"';
  const d=dlg(`<b>Gọi tại sân hoặc ghi món đã mua</b><select id="vtI" ${css}>${items().map(w=>`<option value="${w.id}">${escapeHtmlVt(w.name)} - ${fmtMoney(price(w))}</option>`).join('')}<option value="">Món khác (tự điền)</option></select><input id="vtN" ${css} placeholder="Tên món khác"><input id="vtQ" ${css} type="number" min="1" value="1" aria-label="Số lượng"><input id="vtA" ${css} type="number" min="0" placeholder="Số tiền món khác (đ)"><button type="button" id="vtGo" style="background:#16a34a;padding:8px 16px;border-radius:8px">Gửi</button>`);
  const $=id=>d.querySelector('#'+id);
  $('vtGo').onclick=async()=>{const id=$('vtI').value,qty=Math.max(1,Math.floor(N($('vtQ').value))),name=id?null:$('vtN').value.trim().slice(0,40),money=N($('vtA').value);
@@ -11285,7 +11199,6 @@ const guestOrderFab=fab('🥤 Gọi nước / vật phẩm',236,()=>{const css='
   await refreshBeforeGuestWrite();const p=me(),w=state.waterProducts.find(w=>w.id===id);if(!p)return d.remove();
   if(w)w.outQty+=qty;orders().push({id:uid('od'),ts:Date.now(),pid:p.id,who:p.name,roomId:p.roomId,name:w?w.name:name,qty,amount:w?price(w)*qty:money,paid:false});
   saveState();renderAll();d.remove();toast('Đã cộng vào hóa đơn.','success');};});
- window.PZOpenGuestOrder=function(){if(!me())return toast('Bạn cần vào phòng trước khi gọi đồ.','error');guestOrderFab.click();};
 
 /* Thoát phòng: giữ toàn bộ dữ liệu, chỉ rời hàng chờ */
 window.vtLeave=async function(){await refreshBeforeGuestWrite();const p=me();if(!p)return;
@@ -11828,7 +11741,7 @@ setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
   let movingId=null; const t0=openTransferCourtModal; openTransferCourtModal=function(id){movingId=id;return t0.apply(this,arguments);};
   confirmTransferCourt=allow(confirmTransferCourt,()=>own(movingId));
   ['manualMatchModal','transferCourtModal'].forEach(i=>{const m=document.getElementById(i);if(m)m.style.zIndex=10040;});
-  const fab=document.createElement('button');fab.id='pzGuestDispatchFab';fab.type='button';fab.textContent='🎛️ Điều phối trận';
+  const fab=document.createElement('button');fab.type='button';fab.textContent='🎛️ Điều phối trận';
   fab.style.cssText='display:none;position:fixed;left:12px;bottom:calc(188px + env(safe-area-inset-bottom,0px));z-index:10002;background:#0e7490;color:#fff;font-weight:700;font-size:13px;padding:8px 12px;border-radius:999px';
   fab.onclick=()=>{
     selectedRoomId=session.roomId;
@@ -11859,10 +11772,10 @@ setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
     document.body.appendChild(box);
   };
   document.body.appendChild(fab);
-  window.PZOpenGuestDispatch=function(){if(!mine())return toast('Bạn cần có hồ sơ trong phòng hiện tại để điều phối trận.','error');return fab.onclick?.();};
-   setInterval(()=>{fab.style.display=mine()?'block':'none';},1000);
+  setInterval(()=>{fab.style.display=mine()?'block':'none';},1000);
 })();
 </script>
+<script src="/assets/js/24-peakzone-night-cutoff.js"></script>
 </body>
 </html>
 
