@@ -9,10 +9,9 @@ MUC TIEU
 - Khong xoa lich su tran, diem, doanh thu hay ho so nguoi choi.
 
 CAC FILE
-1) supabase/functions/quick-pz-auto-dispatch/index.ts
+1) supabase/functions/pz-auto-dispatch/index.ts
 2) supabase/config.toml
 3) database/30_peakzone_server_auto_dispatch.sql
-4) database/31_peakzone_lobby_dedupe.sql
 
 DIEU KIEN TRUOC KHI BAT
 - Cac SQL lobby cu da duoc ap dung: SQL26 va SQL27 (va cac SQL guest-session/owner-auth ma website dang dung).
@@ -22,13 +21,13 @@ DIEU KIEN TRUOC KHI BAT
 
 BUOC 1 - TAO EDGE FUNCTION
 Trong Supabase Dashboard > Edge Functions > Create function:
-- Ten: quick-pz-auto-dispatch
-- Dan noi dung file supabase/functions/quick-pz-auto-dispatch/index.ts vao index.ts.
+- Ten: pz-auto-dispatch
+- Dan noi dung file supabase/functions/pz-auto-dispatch/index.ts vao index.ts.
 - Function config: verify_jwt = false (file supabase/config.toml da khai bao neu deploy bang CLI).
 - Deploy function.
 
 Neu dung Supabase CLI tai thu muc project:
-  supabase functions deploy quick-pz-auto-dispatch --no-verify-jwt
+  supabase functions deploy pz-auto-dispatch --no-verify-jwt
 
 BUOC 2 - TAO SECRET CHO FUNCTION
 Supabase Dashboard > Project Settings > Edge Functions > Secrets:
@@ -47,7 +46,7 @@ Trong SQL Editor, bat cac extension pg_cron, pg_net va Vault neu project chua ba
 Thay <CHUOI_BI_MAT_32_KY_TU> bang DUNG gia tri PZ_DISPATCH_CRON_SECRET da tao o Buoc 2.
 
   select vault.create_secret(
-    'https://wufzdljxbwgcmslzimre.supabase.co/functions/v1/quick-pz-auto-dispatch',
+    'https://wufzdljxbwgcmslzimre.supabase.co/functions/v1/pz-auto-dispatch',
     'pz_dispatch_url'
   );
   select vault.create_secret('<CHUOI_BI_MAT_32_KY_TU>', 'pz_dispatch_cron_secret');

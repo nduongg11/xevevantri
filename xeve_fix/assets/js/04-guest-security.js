@@ -225,7 +225,10 @@ function renderGuestHomeCard() {
         mine: !!(myAthlete && [...(m.teamA || []), ...(m.teamB || [])].includes(myAthlete.id))
     }));
     // Người đang chờ ra sân (đã được duyệt, chưa ở trong trận nào)
-    const waitingPlayers = athletes.filter(p => !busy.has(p.id)).sort((x, y) => (x.lastFinishedAt || 0) - (y.lastFinishedAt || 0));
+    // Hàng chờ ghép trận chỉ gồm người đã bấm BẮT ĐẦU XÉ VÉ;
+    // khách mới điểm danh (chưa viaLobby) không được đưa vào hàng chờ.
+    const waitingPlayers = athletes.filter(p => (p.viaLobby || p.manualReady) && p.queueReady !== false && !p.left && !busy.has(p.id))
+        .sort((x, y) => (x.ticketStartedAt || x.lastFinishedAt || 0) - (y.ticketStartedAt || y.lastFinishedAt || 0));
     const upcomingMatches = waitingPlayers;
 
     // Trận đã hoàn thành lấy từ nhật ký (logs kind = match)
@@ -340,13 +343,14 @@ ${currentRoom.id ? `<p class="text-[11px] text-cyan-200 mt-1.5">🎟️ Vé <b>$
         <section class="p-4 rounded-2xl border-2 border-lime-400 bg-slate-900">
             ${(() => { const m = liveMatches.find(x => x.mine);
                 if (m) return `<div class="text-2xl font-extrabold text-lime-300">🎾 Bạn ra sân: ${m.court}</div><div class="text-base text-white mt-1">${m.teamA} <b>vs</b> ${m.teamB}</div>`;
-                if (myAthlete) return `<div class="text-lg font-bold text-white">⏳ Bạn đang chờ ra sân</div><div class="text-sm text-slate-300">${waitingPlayers.length} người đang chờ</div>`;
+                if (myAthlete && waitingPlayers.some(p => p.id === myAthlete.id)) return `<div class="text-lg font-bold text-white">⏳ Bạn đang tìm trận</div><div class="text-sm text-slate-300">${waitingPlayers.length} người trong hàng chờ ghép trận</div>`;
+                if (myAthlete) return `<div class="text-lg font-bold text-white">Bạn chưa bắt đầu xé vé</div><div class="text-sm text-slate-300">Khi bấm Bắt đầu xé vé, bạn sẽ xuất hiện trong hàng chờ ghép trận.</div>`;
                 return '<div class="text-base text-slate-300">Bạn chưa có trong danh sách chơi của phòng.</div>'; })()}
         </section>
         <section class="space-y-2.5">
             <button type="button" onclick="guestPairMatch()" class="pz-qa-primary">
                 <span class="pz-qa-ico">🎲</span>
-                <span><b>Ghép trận tự động</b><small>${waitingPlayers.length} người đang chờ ra sân</small></span>
+                <span><b>Hàng chờ ghép trận</b><small>${waitingPlayers.length} người đang tìm trận</small></span>
             </button>
             <div class="grid ${allowMatchReg ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5">
                 <button type="button" onclick="openManualMatchModal()" class="pz-qa-tile"><span class="pz-qa-ico">👥</span>Chọn người vào sân</button>
@@ -372,8 +376,8 @@ ${currentRoom.id ? `<p class="text-[11px] text-cyan-200 mt-1.5">🎟️ Vé <b>$
                 </div>`).join('') : '<div class="text-xs text-slate-500">Chưa có trận đang diễn ra.</div>'}
             </div>
             <div class="space-y-2 pt-2">
-                <div class="text-[11px] uppercase font-semibold text-amber-400">Đang chờ ra sân (${waitingPlayers.length})</div>
-                ${waitingPlayers.length ? '<div class="flex flex-wrap gap-1.5">' + waitingPlayers.map(p => `<span class="px-2.5 py-1 rounded-full text-xs bg-amber-500/10 border border-amber-500/30 text-amber-200 ${digitsOf(p.phone) === phoneDigits && phoneDigits ? 'font-bold ring-1 ring-amber-400' : ''}">${esc(p.name)}</span>`).join('') + '</div>' : '<div class="text-xs text-slate-500">Không có ai đang chờ.</div>'}
+                <div class="text-[11px] uppercase font-semibold text-amber-400">Hàng chờ ghép trận (${waitingPlayers.length})</div>
+                ${waitingPlayers.length ? '<div class="flex flex-wrap gap-1.5">' + waitingPlayers.map(p => `<span class="px-2.5 py-1 rounded-full text-xs bg-amber-500/10 border border-amber-500/30 text-amber-200 ${digitsOf(p.phone) === phoneDigits && phoneDigits ? 'font-bold ring-1 ring-amber-400' : ''}">${esc(p.name)} <span class="text-[10px] text-amber-300">· Đang tìm trận</span></span>`).join('') + '</div>' : '<div class="text-xs text-slate-500">Chưa có khách nào bắt đầu xé vé.</div>'}
             </div>
             <div class="space-y-2 pt-2">
                 <div class="text-[11px] uppercase font-semibold text-slate-400">Đã hoàn thành hôm nay (${doneMatches.length})</div>

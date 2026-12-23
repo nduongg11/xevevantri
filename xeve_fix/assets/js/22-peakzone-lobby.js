@@ -103,7 +103,7 @@
   }
   const entryOf = p => {
     const r = getRoom(p.roomId);
-    return r ? (cache[String(r.code).toUpperCase()] || []).find(e => (p.lobbyMemberId && e.id === p.lobbyMemberId) || (e.phone && dg(p.phone) && dg(e.phone) === dg(p.phone))) || null : null;
+    return r && dg(p.phone) ? (cache[String(r.code).toUpperCase()] || []).find(e => dg(e.phone) === dg(p.phone)) : null;
   };
 
   /* ---------- Hàng chờ: chỉ người đã bấm BẮT ĐẦU XÉ VÉ ---------- */
@@ -129,11 +129,11 @@
       let p = state.players.find(x => x.roomId === room.id && dg(x.phone) === phone);
       if (!p) {
         const old = state.players.find(x => dg(x.phone) === phone) || {};
-        p = { id: 'p_lb_' + room.id + '_' + phone, roomId: room.id, name: e.name, phone, lobbyMemberId: e.id, level: old.level || 'Trung Bình', group: old.group || '', gender: old.gender || 'U', ticketStartedAt: Date.now(),
+        p = { id: 'p_lb_' + room.id + '_' + phone, roomId: room.id, name: e.name, phone, level: old.level || 'Trung Bình', group: old.group || '', gender: old.gender || 'U', ticketStartedAt: Date.now(),
           won: 0, lost: 0, redeemed: 0, playedCount: 0, approved: true, ticketPaid: false, ticketPaidAmt: 0, lostPaid: 0, waterPaidAmt: 0, redeemHistory: [], lastFinishedAt: 0, viaLobby: true };
         if (old.dupr !== undefined) p.dupr = old.dupr;
         state.players.push(p); changed = true;
-      } else { if (p.lobbyMemberId !== e.id) { p.lobbyMemberId = e.id; changed = true; } if (!p.viaLobby || p.left) { p.viaLobby = true; p.left = false; delete p.manualReady; changed = true; } }
+      } else if (!p.viaLobby || p.left) { p.viaLobby = true; p.left = false; delete p.manualReady; changed = true; }
     }
     const here = new Set(list.map(e => dg(e.phone)));
     state.players.forEach(p => {
@@ -320,9 +320,10 @@
     if (!isMine(me, session)) return drop(true);
     const p = await rpc('pz_lobby_ping', { p_token: me.token });
     if (p.status === 'kicked') { drop(false); toast(REFUSED.kicked, 'error'); clearPersistentGuestSession(); logout(true); return; }
-    if (p.status === 'gone') {      // phiên hết hạn hoặc lượt điểm danh đã được thiết bị đăng nhập mới thay thế
-      drop(false); clearPersistentGuestSession(); logout(true);
-      toast('Phiên điểm danh đã hết hạn hoặc số điện thoại vừa được dùng trên thiết bị khác. Vui lòng đăng nhập lại.', 'error');
+    if (p.status === 'gone') {      // hết hạn giữ slot, hoặc SĐT này vừa vào từ thiết bị khác
+      const other = (await fetchList(me.court, me.room, { kind: 'member', token: me.token })).some(e => dg(e.phone) === me.phone && e.online);
+      drop(false);
+      if (other) { toast('SĐT này đang điểm danh trên thiết bị khác.', 'error'); clearPersistentGuestSession(); logout(true); }
       return;
     }
     me.ready = p.ready;
@@ -345,15 +346,15 @@
     const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === me.room);
     if (!room) return;
     let p = state.players.find(x => x.roomId === room.id && dg(x.phone) === me.phone);
-    if (!p) state.players.push({ id: 'p_lb_' + room.id + '_' + me.phone, roomId: room.id, name: session.name || 'Khách ' + me.phone.slice(-4), phone: me.phone, lobbyMemberId: me.id, level: 'Trung Bình', group: '', gender: 'U', ticketStartedAt: Date.now(),
+    if (!p) state.players.push({ id: 'p_lb_' + room.id + '_' + me.phone, roomId: room.id, name: session.name || 'Khách ' + me.phone.slice(-4), phone: me.phone, level: 'Trung Bình', group: '', gender: 'U', ticketStartedAt: Date.now(), queueReady: true,
       won: 0, lost: 0, redeemed: 0, playedCount: 0, approved: true, ticketPaid: false, ticketPaidAmt: 0, lostPaid: 0, waterPaidAmt: 0, redeemHistory: [], lastFinishedAt: 0, viaLobby: true });
-    else { p.left = false; p.viaLobby = true; p.lobbyMemberId = me.id; if (!p.ticketStartedAt) p.ticketStartedAt = Date.now(); }
+    else { p.left = false; p.viaLobby = true; p.queueReady = true; if (!p.ticketStartedAt) p.ticketStartedAt = Date.now(); }
     saveState(); renderAll();
   }
   async function setReady(on) {
     try {
       const r = await rpc('pz_lobby_ready', { p_token: me.token, p_ready: on });
-      if (r.status === 'ok') { me.ready = on; keep(); if (on) ensurePlayer(); await refresh(); } else await guestTick();
+      if (r.status === 'ok') { me.ready = on; keep(); if (on) ensurePlayer(); else { const room = (state.rooms || []).find(x => String(x.code || '').toUpperCase() === me.room); const p = room && state.players.find(x => x.roomId === room.id && dg(x.phone) === me.phone && x.viaLobby); if (p) { p.queueReady = false; saveState(); renderAll(); } } await refresh(); } else await guestTick();
     } catch (e) { fail(e); }
   }
   async function leave() {

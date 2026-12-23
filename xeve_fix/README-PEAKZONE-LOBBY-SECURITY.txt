@@ -35,6 +35,3 @@ KIỂM TRA SAU KHI CÀI SQL VÀ DEPLOY FRONTEND
 7. Chỉ sau khi toàn bộ kiểm tra trên đạt mới xem xét SQL24 ở một đợt riêng.
 
 KHÔNG CHIA SẺ PIN, TOKEN, HASH, SERVICE_ROLE_KEY HOẶC THÔNG TIN BÍ MẬT SUPABASE.
-
-
-SQL31 (database/31_peakzone_lobby_dedupe.sql): chạy sau SQL26 và SQL27 để đóng bản ghi đang hoạt động bị trùng số điện thoại trong cùng phòng, đồng thời ngăn tạo trùng mới. Không xóa lịch sử.
