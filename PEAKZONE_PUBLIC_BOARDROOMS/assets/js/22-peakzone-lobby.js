@@ -443,7 +443,7 @@
         const selected = social ? [] : (Array.isArray(resumed.time_slots) ? resumed.time_slots : []);
         me = {
           court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId,
-          token: resumed.token, id: resumed.id, ready: false, timeSlots: selected, social
+          token: resumed.token, id: resumed.id, ready: social ? false : !!resumed.ready, timeSlots: selected, social
         };
         keep();
         return await enter();
