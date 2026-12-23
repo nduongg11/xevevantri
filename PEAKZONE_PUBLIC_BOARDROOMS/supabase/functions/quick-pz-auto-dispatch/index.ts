@@ -18,13 +18,6 @@ const validType = (t: unknown) => ['OPEN', 'OD', 'S', 'MS', 'WS', 'MD', 'WD', 'X
 const uid = () => `m_${Date.now().toString(36)}${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}`;
 
 
-function isSocialLoungeTimeVN(): boolean {
-  const hourText = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', hourCycle: 'h23',
-  }).format(new Date());
-  return Number(hourText) >= 21;
-}
-
 function effectiveDupr(p: any) {
   const raw = Number(p?.duprDoubles);
   if (Number.isFinite(raw) && raw >= 2 && raw <= 8) return raw;
@@ -143,19 +136,22 @@ Deno.serve(async (req) => {
     .select('court_code,data,revision').order('court_code');
   if (stateError) return json({ error: stateError.message }, 500);
   const targets = (states || []).filter((row: any) => !requestedCourt || str(row.court_code).toUpperCase() === str(requestedCourt).toUpperCase());
-  if (isSocialLoungeTimeVN()) {
-    const results: any[] = [];
-    for (const row of targets) {
-      const courtCode = str(row.court_code).toUpperCase();
-      const { error } = await supabase.from('pz_lobby_members').update({ ready: false })
-        .eq('court_code', courtCode).is('left_at', null);
-      results.push({ court_code: courtCode, skipped: 'social_lounge_after_21h', ready_reset: !error, error: error?.message });
-    }
-    return json({ ok: true, social_lounge: true, cutoff: '21:00 Asia/Ho_Chi_Minh', results });
-  }
   const summary: any[] = [];
   for (const row of targets) {
     const courtCode = str(row.court_code).toUpperCase();
+    // Read the persisted per-court mode; it remains active after midnight until
+    // the owner explicitly starts the next xé vé day.
+    const { data: mode, error: modeError } = await supabase.rpc('pz_lobby_mode_status', { p_court: courtCode });
+    if (modeError || mode?.status !== 'ok') {
+      summary.push({ court_code: courtCode, error: modeError?.message || `mode_status_${str(mode?.status || 'unknown')}`, skipped: 'mode_unavailable' });
+      continue; // Fail closed: do not auto-create matches if the mode cannot be verified.
+    }
+    if (mode.social_lounge === true) {
+      const { error } = await supabase.from('pz_lobby_members').update({ ready: false })
+        .eq('court_code', courtCode).is('left_at', null);
+      summary.push({ court_code: courtCode, skipped: 'social_lounge', ready_reset: !error, error: error?.message });
+      continue;
+    }
     const lockId = crypto.randomUUID();
     const { data: locked, error: lockError } = await supabase.rpc('pz_dispatch_claim', { p_court_code: courtCode, p_lock_id: lockId });
     if (lockError) { summary.push({ court_code: courtCode, error: lockError.message }); continue; }
