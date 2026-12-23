@@ -11563,11 +11563,16 @@ async function notify(text) {
     if (reg) await reg.showNotification('Thông báo sân', opt); else new Notification('Thông báo sân', opt);
   } catch (e) {}
 }
+window.pzOwnerReadyNotification = function (name, roomCode) {
+  if (!isOwner()) return;
+  const message = `${name} đã bấm BẮT ĐẦU XÉ VÉ và vào hàng chờ ghép trận (phòng ${roomCode}).`;
+  ring(); notify(message); speak(message);
+};
 
 /* ===== PHÁT HIỆN VIỆC MỚI CỦA KHÁCH ===== */
 function snapshot() {
   const m = {}, S = state.settings;
-  (state.players || []).forEach(p => m['p:' + p.id] = [p.left ? 1 : 0, p.name, p.roomId]);
+  (state.players || []).forEach(p => { m['p:' + p.id] = [p.left ? 1 : 0, p.name, p.roomId]; if (p.lobbyReady !== undefined) m['q:' + p.id] = [p.lobbyReady ? 1 : 0, p.name, p.roomId]; });
   (S.orders || []).forEach(o => m['o:' + o.id] = [1, `${o.who} gọi ${o.qty} ${o.name}`, o.roomId]);
   (state.guestRequests || []).filter(r => r.status === 'new').forEach(r => m['r:' + r.id] = [1, r.type === 'court' ? `${r.name || r.phone} đặt ${r.courtName || 'sân'} ngày ${r.date}, ${r.start} đến ${r.end}` : `${r.name || r.phone} xin vào phòng`, '']);
   (state.matches || []).forEach(x => {
@@ -11592,6 +11597,9 @@ function scan(silent) {
     if (k[0] === 'p') {
       if (!old && !v) msgs.push(text + ' vào phòng' + at);
       else if (old && old[0] !== v) msgs.push(text + (v ? ' thoát phòng' : ' vào lại phòng') + at);
+    } else if (k[0] === 'q') {
+      if (!old && v) msgs.push(text + ' đã bấm BẮT ĐẦU XÉ VÉ, vào hàng chờ ghép trận' + at);
+      else if (old && old[0] !== v) msgs.push(text + (v ? ' đã vào hàng chờ ghép trận' : ' đã tạm dừng hàng chờ') + at);
     } else if (!old) msgs.push(text + at);
   });
   seen = Object.assign(seen || {}, now); store();
