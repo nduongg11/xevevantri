@@ -235,7 +235,8 @@ function renderGuestHomeCard() {
         return d ? ('phone:' + d) : ('id:' + String(p && p.id));
     };
     // Người được thêm thủ công chỉ vào hàng chờ khi chủ sân đánh dấu sẵn sàng.
-    athletes.filter(p => !busy.has(p.id) && !p.left && !p.viaLobby && p.manualReady === true)
+  // Lấy toàn bộ VĐV đã duyệt, chưa rời phòng và đã bấm bắt đầu xé vé (hoặc chủ sân bật sẵn sàng)
+    athletes.filter(p => !busy.has(p.id) && !p.left && (p.ticketStartedAt > 0 || p.manualReady === true))
         .forEach(p => waitingByKey.set(waitKeyOf(p), p));
     // Ghi đè bằng dữ liệu lobby mới nhất từ Supabase (nếu trùng SĐT/ID)
     lobbyWaiting.filter(p => !busy.has(p.id) && !p.left)
