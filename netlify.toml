@@ -1,0 +1,4 @@
+# Trang web nằm trong thư mục con này, không phải ở gốc repo.
+# Tên thư mục phân biệt chữ HOA/thường.
+[build]
+  publish = "PEAKZONE_PUBLIC_BOARDROOMS"
