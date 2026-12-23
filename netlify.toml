@@ -1,2 +1,4 @@
 [build]
-publish = "."
+# Only the website itself is published. SQL, setup notes and Supabase
+# functions stay in xeve_fix/ and are not served.
+publish = "public"
