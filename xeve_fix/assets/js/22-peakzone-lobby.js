@@ -113,7 +113,11 @@
     const busy = typeof busyPlayerIds === 'function' ? busyPlayerIds() : new Set();
     // pz_lobby_list deliberately hides other guests' phone numbers. The public
     // lobby UUID is therefore the cross-device identity; never require phone.
-    return (cache[code] || []).filter(e => e && e.id && (e.queued ?? (e.ready && e.online)))
+    // Đồng nhất điều kiện với eligible() và ownerTick(): chỉ thành viên
+    // đã bấm BẮT ĐẦU XÉ VÉ và đang online mới thuộc hàng chờ ghép trận.
+    // Không dùng e.queued làm điều kiện thay thế vì trường này có thể khác
+    // giữa payload Lobby của phiên chủ sân và phiên thành viên.
+    return (cache[code] || []).filter(e => e && e.id && e.ready && e.online)
       .map(e => {
         const phone = dg(e.phone); // available only to this member or the owner
         const existing = (state.players || []).find(p => p.roomId === rid && !p.left &&
@@ -135,6 +139,57 @@
           lastFinishedAt: 0
         };
       }).filter(p => !busy.has(p.id));
+  };
+
+  // Read-only display snapshot for the customer page. Some member-token
+  // pz_lobby_list payloads omit `online` or expose the queue flag as `queued`;
+  // normalize those presentation fields here without changing getSmartQueue,
+  // ownerTick, or the server's matching eligibility/algorithm.
+  window.PZLobbyDisplayWaitingPlayers = function (roomCode) {
+    const code = String(roomCode || '').toUpperCase();
+    const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === code);
+    const rid = room ? room.id : code;
+    const truthy = v => v === true || v === 1 || v === '1' || String(v).toLowerCase() === 'true' || v === 't';
+    const toTime = v => {
+      if (Number.isFinite(Number(v)) && Number(v) > 0) return Number(v);
+      const parsed = Date.parse(v || '');
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const busy = typeof busyPlayerIds === 'function' ? busyPlayerIds() : new Set();
+    const seen = new Set();
+    const rows = (cache[code] || []).filter(e => {
+      if (!e || !e.id) return false;
+      // `ready` is the canonical action. `queued` is accepted only for this
+      // read-only guest display because member RPC responses can differ.
+      const ready = truthy(e.ready) || truthy(e.queued);
+      const online = e.online == null ? true : truthy(e.online);
+      return ready && online;
+    }).map(e => {
+      const memberId = String(e.id);
+      const phone = dg(e.phone); // other guests' phone numbers remain hidden
+      const existing = (state.players || []).find(p => p.roomId === rid && !p.left &&
+        (String(p.lobbyMemberId || '') === memberId || (phone && dg(p.phone) === phone)));
+      const p = existing ? Object.assign({}, existing) : {
+        id: 'p_lbm_' + rid + '_' + memberId,
+        roomId: rid, approved: true, viaLobby: true, left: false,
+        playedCount: 0, lastFinishedAt: 0
+      };
+      p.name = e.name || p.name || 'Khách';
+      p.phone = phone || p.phone || '';
+      p.lobbyMemberId = memberId;
+      p.ticketStartedAt = toTime(p.ticketStartedAt) || toTime(e.ticketStartedAt) ||
+        toTime(e.readyAt) || toTime(e.ready_at) || toTime(e.joinedAt) ||
+        toTime(e.joined_at) || toTime(e.createdAt) || toTime(e.created_at);
+      const key = 'lobby:' + memberId;
+      if (seen.has(key) || busy.has(p.id) || p.left || p.approved === false) return null;
+      seen.add(key);
+      return p;
+    }).filter(Boolean);
+    // Keep the same fairness ordering fields used by getSmartQueue; ties keep
+    // the Lobby list order returned by Supabase.
+    return rows.sort((a, b) => (Number(a.playedCount) || 0) - (Number(b.playedCount) || 0)
+      || (Number(a.lastFinishedAt) || 0) - (Number(b.lastFinishedAt) || 0)
+      || (Number(a.ticketStartedAt) || 0) - (Number(b.ticketStartedAt) || 0));
   };
   const entryOf = p => {
     const r = getRoom(p.roomId);
@@ -423,6 +478,19 @@
       if (r.status === 'ok') { me.ready = on; keep(); if (on) ensurePlayer(); await refresh(); } else await guestTick();
     } catch (e) { fail(e); }
   }
+  // Guest-page control: pause/resume only this member in the existing Lobby queue.
+  // It deliberately does not change room.autoDispatch or other members' ready state.
+  window.PZLobbyGuestStatus = function () {
+    if (!me || session?.role !== 'guest') return { active: false, ready: false, roomCode: '' };
+    return { active: true, ready: !!me.ready, roomCode: String(me.room || '').toUpperCase() };
+  };
+  window.PZLobbySetReady = async function (on) {
+    if (!me || session?.role !== 'guest') return false;
+    const target = !!on;
+    if (!!me.ready === target) return true;
+    await setReady(target);
+    return !!me && !!me.ready === target;
+  };
   async function leave() {
     await refreshBeforeGuestWrite();         // lấy trạng thái trận mới nhất trước khi cho thoát
     const room = state.rooms.find(r => String(r.code).toUpperCase() === me.room);
