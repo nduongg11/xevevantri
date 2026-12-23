@@ -149,12 +149,33 @@
   const eligible = p => { const e = entryOf(p); return e ? !!(e.ready && e.online) : !!(p.manualReady && !p.viaLobby); };
   const baseQueue = getSmartQueue;
   getSmartQueue = function (r) {
+    if (!r) return [];
+    // Merge the live Lobby queue into the matching pool. In server-dispatch
+    // mode ownerTick intentionally does not write Lobby members into
+    // state.players, so relying on baseQueue alone makes the visible queue 0
+    // even while the owner Lobby says a guest is waiting.
+    const lobbyQueue = typeof window.PZLobbyWaitingPlayers === 'function'
+      ? window.PZLobbyWaitingPlayers(r.code)
+      : [];
+    const merged = [...baseQueue(r)];
+    const known = new Set(merged.map(p => p.lobbyMemberId
+      ? 'lobby:' + String(p.lobbyMemberId)
+      : (dg(p.phone) || String(p.id))));
+    for (const p of lobbyQueue) {
+      if (!p || p.left || p.roomId !== r.id) continue;
+      const k = p.lobbyMemberId
+        ? 'lobby:' + String(p.lobbyMemberId)
+        : (dg(p.phone) || String(p.id));
+      if (!known.has(k)) { merged.push(p); known.add(k); }
+    }
     const seen = new Set();
-    return baseQueue(r).filter(p => {
+    return merged.filter(p => {
       const k = p.lobbyMemberId ? 'lobby:' + p.lobbyMemberId : (dg(p.phone) || p.id);
-      if (p.left || !eligible(p) || seen.has(k)) return false;
+      if (p.left || p.approved === false || !eligible(p) || seen.has(k) || busyPlayerIds().has(p.id)) return false;
       seen.add(k); return true;
-    });
+    }).sort((a, b) => (a.playedCount || 0) - (b.playedCount || 0)
+      || (a.lastFinishedAt || 0) - (b.lastFinishedAt || 0)
+      || (a.ticketStartedAt || 0) - (b.ticketStartedAt || 0));
   };
 
   /* ---------- Đồng bộ hàng chờ; sau SQL30, Supabase điều phối độc lập ---------- */
