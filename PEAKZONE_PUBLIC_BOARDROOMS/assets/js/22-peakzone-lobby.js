@@ -320,6 +320,10 @@
     const phones = new Set(list.map(e => dg(e.phone)));
     const walkIns = state.players.filter(p => p.roomId === r.id && !p.left && p.approved !== false && !p.viaLobby && !phones.has(dg(p.phone)));
     const om = ownerMute.code === String(r.code).toUpperCase() ? ownerMute : { muted: new Set(), log: [] };
+    const displayQueue = typeof window.PZLobbyDisplayWaitingPlayers === 'function'
+      ? window.PZLobbyDisplayWaitingPlayers(r.code)
+      : getSmartQueue(r);
+    const queueMarkup = `<section class="pzl-queue-section"><div class="pzl-queue-title"><b>⏳ Danh sách chờ ghép trận</b><b>${displayQueue.length} người</b></div>${displayQueue.map((p,i)=>`<div class="pzl-queue-item"><span class="pzl-queue-number">${i+1}</span><span class="pzl-queue-name">${h(p.name || 'Khách')}<small>Đang chờ ghép trận</small></span></div>`).join('') || '<p class="pzl-queue-empty">Chưa có khách nào bấm BẮT ĐẦU XÉ VÉ và đang trực tuyến.</p>'}</section>`;
     const ownerRows = entries => entries.map(e => `<div class="flex justify-between py-1 text-slate-200"><span>${h(e.name)}${om.muted.has(e.id) ? ' <b style="color:#f87171">🔇 Đã khóa mõm</b>' : ''}</span><span>${statusText(e, r)} <button type="button" data-mute="${h(e.id)}" data-on="${om.muted.has(e.id) ? '' : '1'}" class="px-2 py-1 rounded font-bold ${om.muted.has(e.id) ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${om.muted.has(e.id) ? 'MỞ KHÓA' : 'KHÓA MÕM'}</button></span></div>`).join('');
     let ownerDirectory = ownerRows(list);
     if (ownerView === 'time') {
@@ -327,7 +331,7 @@
       const configuredSlots = roomTimeSlots(r);
       ownerDirectory = configuredSlots.map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${(groups.get(slot)||[]).length} người)</small></h4>${ownerRows(groups.get(slot)||[]) || '<p>Chưa có người đăng ký.</p>'}</section>`).join('') + [...groups.keys()].filter(slot => !configuredSlots.includes(slot)).map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${groups.get(slot).length} người)</small></h4>${ownerRows(groups.get(slot))}</section>`).join('');
     }
-    box.innerHTML = RULES + (problem ? `<p class="mb-2 font-bold" style="color:#fbbf24">${h(problem)}</p>` : '') + `<p class="font-bold text-sm text-white mb-2">⏳ Sảnh chờ: ${list.length + walkIns.length}/${h(r.maxSlots)} • ${getSmartQueue(r).length} trong hàng chờ</p><div class="pzl-view"><button type="button" data-owner-view="all" class="${ownerView==='all'?'on':''}">👥 Tất cả</button><button type="button" data-owner-view="time" class="${ownerView==='time'?'on':''}">🕒 Theo khung giờ</button></div>`
+    box.innerHTML = RULES + (problem ? `<p class="mb-2 font-bold" style="color:#fbbf24">${h(problem)}</p>` : '') + `<p class="font-bold text-sm text-white mb-2">⏳ Sảnh chờ: ${list.length + walkIns.length}/${h(r.maxSlots)} • ${displayQueue.length} trong hàng chờ</p>` + queueMarkup + `<div class="pzl-view"><button type="button" data-owner-view="all" class="${ownerView==='all'?'on':''}">👥 Tất cả</button><button type="button" data-owner-view="time" class="${ownerView==='time'?'on':''}">🕒 Theo khung giờ</button></div>`
       + ownerDirectory
       + walkIns.map(p => `<div class="flex justify-between items-center py-1 text-slate-200"><span>${h(p.name)} <span class="text-slate-500">(thêm tay)</span></span><button type="button" data-walk="${h(p.id)}" class="px-2 py-1 rounded font-bold ${p.manualReady ? 'bg-emerald-500/20 text-emerald-300' : 'pz-btn-sub'}">${p.manualReady ? '✓ Đang chờ ghép' : 'Sẵn sàng hộ'}</button></div>`).join('')
       + `<button type="button" data-log="1" class="mt-2 px-2 py-1 rounded font-bold pz-btn-sub">Lịch sử khóa mõm</button>`
@@ -719,7 +723,7 @@
   function renderGames() {
     if (!me) return;
     const inv = $('pzlInvite');
-    inv.innerHTML = invite ? `<div class="bar">${h(invite.name)} mời chơi ${KIND[invite.kind]} <button data-answer="yes" class="go">Chơi</button><button data-answer="no">Từ chối</button></div>` : '';
+    inv.innerHTML = invite ? `<div class="bar">${h(invite.name)} mời bạn chơi ${KIND[invite.kind]} <button data-answer="yes" class="go">Chơi</button><button data-answer="no">Từ chối</button></div>` : '';
     if (tab !== 'chess' && tab !== 'xiangqi') return;
     const box = $('pzlPane-game');
     if (!game || game.kind !== tab) {
@@ -730,19 +734,40 @@
     }
     const g = G[game.kind], W = g.W, mine = game.white ? 'w' : 'b';
     const targets = new Set(pick >= 0 ? g.legal(game.s).filter(m => m.from === pick).map(m => m.to) : []);
-    let cells = '';
-    for (let i = 0; i < W * g.H; i++) {
-      const sq = game.white ? i : W * g.H - 1 - i, p = game.s.b[sq];
-      const dark = tab === 'chess' && ((sq % 8) + (sq >> 3)) % 2;
-      const river = tab === 'xiangqi' && Math.floor(sq / 9) >= 4 && Math.floor(sq / 9) <= 5;
-      const glyph = p ? GLYPH[tab][tab === 'chess' ? p.toUpperCase() : p] : '';
-      cells += `<button data-sq="${sq}" class="${dark ? 'dk' : ''}${river ? ' river' : ''}${sq === pick ? ' sel' : ''}${targets.has(sq) ? ' to' : ''}">${glyph ? `<i class="${g.side(p)}">${glyph}</i>` : ''}</button>`;
+    let cells = '', boardMarkup = '';
+    if (tab === 'xiangqi') {
+      for (let i = 0; i < W * g.H; i++) {
+        const sq = game.white ? i : W * g.H - 1 - i, p = game.s.b[sq];
+        const x = sq % 9, y = Math.floor(sq / 9);
+        const selected = sq === pick;
+        const glyph = p ? GLYPH.xiangqi[p] || '' : '';
+        cells += `<button type="button" data-sq="${sq}" class="pz-xq-point ${selected ? 'sel' : ''} ${targets.has(sq) ? 'to' : ''}" style="left:${(5.625 + x*11.09375).toFixed(4)}%;top:${(5 + y*10).toFixed(4)}%" ${game.waiting || game.over || game.s.turn !== mine ? 'disabled' : ''} aria-label="Cột ${x+1}, hàng ${y+1}">${glyph ? `<i class="${g.side(p)}">${glyph}</i>` : ''}</button>`;
+      }
+      boardMarkup = `<div class="board xiangqi pz-xiangqi-lines"><svg class="pz-xq-lines" viewBox="0 0 800 900" preserveAspectRatio="none" aria-hidden="true">
+  <rect x="1" y="1" width="798" height="898" fill="#efd5a8" stroke="#85552f" stroke-width="8"/>
+  <g transform="translate(45 45) scale(.8875 .9)" fill="none" stroke="#85552f" stroke-width="5" stroke-linecap="square">
+    <path d="M0 0H800 M0 100H800 M0 200H800 M0 300H800 M0 400H800 M0 500H800 M0 600H800 M0 700H800 M0 800H800 M0 900H800"/>
+    <path d="M0 0V900 M800 0V900 M100 0V400 M100 500V900 M200 0V400 M200 500V900 M300 0V400 M300 500V900 M400 0V400 M400 500V900 M500 0V400 M500 500V900 M600 0V400 M600 500V900 M700 0V400 M700 500V900"/>
+    <path d="M300 0L500 200 M500 0L300 200 M300 700L500 900 M500 700L300 900"/>
+  </g>
+  <rect x="46" y="406" width="708" height="88" fill="#efd5a8"/>
+  <g fill="#85552f" font-size="40" font-weight="700" text-anchor="middle">
+    <text x="250" y="465">楚河</text><text x="550" y="465">漢界</text>
+  </g>
+</svg>${cells}</div>`;
+    } else {
+      for (let i = 0; i < W * g.H; i++) {
+        const sq = game.white ? i : W * g.H - 1 - i, p = game.s.b[sq];
+        const dark = ((sq % 8) + (sq >> 3)) % 2;
+        const glyph = p ? GLYPH.chess[p.toUpperCase()] : '';
+        cells += `<button type="button" data-sq="${sq}" class="${dark ? 'dk' : ''}${sq === pick ? ' sel' : ''}${targets.has(sq) ? ' to' : ''}" ${game.waiting || game.over || game.s.turn !== mine ? 'disabled' : ''}>${glyph ? `<i class="${g.side(p)}">${glyph}</i>` : ''}</button>`;
+      }
+      boardMarkup = `<div class="board chess">${cells}</div>`;
     }
     const status = game.over ? `${game.over.why}: ${!game.over.winner ? 'hòa' : game.over.winner === mine ? 'bạn thắng 🎉' : 'bạn thua'}`
       : game.waiting ? `Đang chờ ${game.foeName} nhận lời…` : game.s.turn === mine ? (g.inCheck(game.s, mine) ? 'Bạn đang bị chiếu!' : 'Đến lượt bạn') : `Lượt của ${game.foeName}`;
-    const myName = 'Bạn';
     const turnLabel = game.over ? 'Ván đấu đã kết thúc' : game.s.turn === mine ? 'Lượt của bạn' : `Lượt của ${h(game.foeName)}`;
-    box.innerHTML = `<div class="pz-game-head"><div><span class="pz-game-kicker">VÂN TRÌ • PHÒNG CỜ</span><h3>${KIND[tab]}</h3><p>Đối thủ: <b>${h(game.foeName)}</b></p></div><button class="pz-game-exit" data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><div class="pz-game-status"><span class="pz-live-dot"></span><b>${h(status)}</b><small>${h(turnLabel)}</small></div><div class="pz-board-frame"><div class="pz-board-caption"><span>${myName} · ${game.white ? 'Quân Trắng/Đỏ' : 'Quân Đen'}</span><span>${h(game.foeName)} · ${game.white ? 'Quân Đen' : 'Quân Trắng/Đỏ'}</span></div><div class="board ${tab}">${cells}</div></div><p class="pz-game-help">Chạm quân cờ để chọn, sau đó chạm ô muốn đi. Nước đi không hợp lệ sẽ không được chấp nhận.</p>`;
+    box.innerHTML = `<div class="pz-game-head"><div><span class="pz-game-kicker">VÂN TRÌ • PHÒNG CỜ</span><h3>${KIND[tab]}</h3><p>Đối thủ: <b>${h(game.foeName)}</b></p></div><button class="pz-game-exit" data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><div class="pz-game-status"><span class="pz-live-dot"></span><b>${h(status)}</b><small>${h(turnLabel)}</small></div><div class="pz-board-frame"><div class="pz-board-caption"><span>Bạn · ${game.white ? 'Quân Trắng/Đỏ' : 'Quân Đen'}</span><span>${h(game.foeName)} · ${game.white ? 'Quân Đen' : 'Quân Trắng/Đỏ'}</span></div>${boardMarkup}</div><p class="pz-game-help">Chạm quân cờ để chọn, sau đó chạm giao điểm muốn đi. Nước đi không hợp lệ sẽ không được chấp nhận.</p>`;
   }
 
   /* ---------- Gọi mic / video (WebRTC, nối trực tiếp giữa các máy) ---------- */
@@ -1008,6 +1033,21 @@
  #pzl .pz-game-status{padding:10px 12px}
  #pzl .pz-game-status small{width:100%;margin-left:18px}
 }
+
+#pzl .board.xiangqi.pz-xiangqi-lines{position:relative;display:block;width:min(100%,min(72vh,560px));aspect-ratio:8/9;margin:8px auto;border:3px solid #85552f;border-radius:5px;background:#efd5a8;padding:0;gap:0;overflow:visible;box-shadow:none}
+#pzl .pz-xiangqi-lines .pz-xq-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#pzl .pz-xiangqi-lines button.pz-xq-point{position:absolute;left:0;top:0;width:11.5%;aspect-ratio:1;transform:translate(-50%,-50%);padding:0!important;min-height:0;border:0!important;border-radius:50%!important;background:transparent!important;display:grid;place-items:center;z-index:2}
+#pzl .pz-xiangqi-lines button.pz-xq-point i{display:grid;place-items:center;width:78%;height:78%;border:2px solid #85552f;border-radius:50%;background:radial-gradient(circle at 35% 25%,#fffdf4,#e7c99a);box-shadow:0 2px 3px #60381755;font-style:normal;font-weight:900;font-size:clamp(13px,3.8vw,25px);line-height:1}
+#pzl .pz-xiangqi-lines button.pz-xq-point i.w{color:#b42332}#pzl .pz-xiangqi-lines button.pz-xq-point i.b{color:#263238}
+#pzl .pz-xiangqi-lines button.pz-xq-point.sel i{box-shadow:0 0 0 4px #facc15,0 2px 3px #60381755}
+#pzl .pz-xiangqi-lines button.pz-xq-point.to i{box-shadow:0 0 0 4px #16a34a,0 2px 3px #60381755}
+#pzl .pz-xiangqi-lines button.pz-xq-point:disabled{opacity:1;cursor:default}
+#pzl .pzl-queue-section{margin:12px 0 16px;padding:13px;background:#fff;border:1px solid #dce7e4;border-radius:14px;color:#172033}
+#pzl .pzl-queue-title{display:flex;justify-content:space-between;gap:10px;color:#176b60;font-size:14px;margin-bottom:8px}
+#pzl .pzl-queue-item{display:flex;align-items:center;gap:10px;padding:8px 4px;border-top:1px solid #e8eeec}
+#pzl .pzl-queue-number{width:25px;height:25px;flex:0 0 25px;border-radius:50%;display:grid;place-items:center;background:#e4f5ef;color:#147b68;font-weight:900}
+#pzl .pzl-queue-name{font-weight:800;color:#243649}.pzl-queue-name small{display:block;color:#168b79;font-size:11px;font-weight:700}
+#pzl .pzl-queue-empty{color:#64748b;font-size:13px;padding:8px 0}
 #toastContainer{z-index:10050!important}`;
     document.head.appendChild(css);
     const el = document.createElement('div'); el.id = 'pzl';

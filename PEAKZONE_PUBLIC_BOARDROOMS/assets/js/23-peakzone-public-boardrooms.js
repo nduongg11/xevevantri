@@ -69,11 +69,17 @@
       .pzb-board-panel{overflow:hidden}.pzb-board-head{margin-bottom:12px}.pzb-board-wrap{max-width:680px;margin:auto}
       .pzb-player-strip{font-size:.82rem;padding:8px 4px;color:#d8e7f5}
       .pzb-board{display:grid;gap:1px;background:#4b5c6c;border:4px solid #a98a5b;border-radius:5px;overflow:hidden;aspect-ratio:1}
-      .pzb-board.xiangqi{aspect-ratio:9/10;background:#e7c98d;border:4px solid #9a713b;gap:0}
       .pzb-square{display:grid;place-items:center;border-radius:0!important;padding:0!important;min-width:0;aspect-ratio:1;background:#e9d7b4;color:#17202a;font-size:clamp(18px,3.4vw,32px);line-height:1}
       .pzb-square.dark{background:#9c7953}.pzb-square.selected{outline:3px solid #facc15;outline-offset:-3px}.pzb-square.target{box-shadow:inset 0 0 0 4px #16a34a}
-      .pzb-board.xiangqi .pzb-square{border:1px solid #b58b4e!important;border-radius:0!important}
       .pzb-square.river{background:#e7c98d}.pzb-square i{font-style:normal;font-weight:900;text-shadow:0 1px 1px #fff8}.pzb-square i.b{color:#111827}.pzb-square i.w{color:#f8fafc;text-shadow:0 1px 3px #111,1px 0 2px #111,-1px 0 2px #111}
+      .pzb-xq-board{position:relative;width:min(100%,620px);aspect-ratio:8/9;margin:8px auto;background:#efd5a8;border:3px solid #85552f;border-radius:5px;overflow:visible;touch-action:manipulation}
+      .pzb-xq-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+      .pzb-xq-point{position:absolute;transform:translate(-50%,-50%);width:11.5%;aspect-ratio:1;padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;display:grid;place-items:center;z-index:2}
+      .pzb-xq-point i{display:grid;place-items:center;width:78%;height:78%;border-radius:50%;border:2px solid #85552f;background:radial-gradient(circle at 35% 25%,#fffdf4,#e7c99a);box-shadow:0 2px 3px #60381755;font-style:normal;font-weight:900;font-size:clamp(14px,3.2vw,25px);line-height:1}
+      .pzb-xq-point i.w{color:#b42332}.pzb-xq-point i.b{color:#263238}
+      .pzb-xq-point.selected i{box-shadow:0 0 0 4px #facc15,0 2px 3px #60381755}
+      .pzb-xq-point.target i{box-shadow:0 0 0 4px #16a34a,0 2px 3px #60381755}
+      .pzb-xq-point:disabled{opacity:1;cursor:default}
       .pzb-board-status{text-align:center;padding:10px;font-weight:800}.pzb-game-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.pzb-game-actions button{background:#334c67;color:white}
       .pzb-hint{display:block;margin-top:10px}.pzb-move-list{font-size:.83rem;margin-top:12px;padding:10px;background:#102236;border-radius:10px}.pzb-move-list div{margin-top:5px;line-height:1.7;overflow-wrap:anywhere}
       .pzb-resign{display:block;margin:12px auto 0}.pzb-audio-tiles audio{width:100%;height:28px}
@@ -209,18 +215,39 @@
     const eng=G[kind], n=eng.W*eng.H, canMove=game.status==='playing'&&mySide&&pos.turn===mySide;
     const rotate=mySide==='b'; let cells='';
     const targets=selectedSquare>=0?new Set(eng.legal(pos).filter(m=>m.from===selectedSquare).map(m=>m.to)):new Set();
-    for(let visual=0;visual<n;visual++) {
-      const sq=rotate?n-1-visual:visual, piece=pos.b[sq]||'', x=sq%eng.W, y=Math.floor(sq/eng.W);
-      const dark=kind==='chess'&&((x+y)%2===1), selected=sq===selectedSquare;
-      const river=kind==='xiangqi'&&y>=4&&y<=5;
-      cells+=`<button type="button" data-act="square" data-square="${sq}" class="pzb-square ${dark?'dark':''} ${selected?'selected':''} ${targets.has(sq)?'target':''} ${river?'river':''}" ${canMove?'':'disabled'} aria-label="${x+1},${y+1}">${piece?`<i class="${pieceSide(piece)}">${GLYPH[kind][piece]||piece}</i>`:''}</button>`;
+    let boardMarkup='';
+    if(kind==='xiangqi') {
+      for(let visual=0;visual<n;visual++) {
+        const sq=rotate?n-1-visual:visual, piece=pos.b[sq]||'', x=sq%9, y=Math.floor(sq/9);
+        const selected=sq===selectedSquare;
+        cells+=`<button type="button" data-act="square" data-square="${sq}" class="pzb-xq-point ${selected?'selected':''} ${targets.has(sq)?'target':''}" style="left:${(5.625 + x*11.09375).toFixed(4)}%;top:${(5 + y*10).toFixed(4)}%" ${canMove?'':'disabled'} aria-label="Cột ${x+1}, hàng ${y+1}">${piece?`<i class="${pieceSide(piece)}">${GLYPH.xiangqi[piece]||piece}</i>`:''}</button>`;
+      }
+      boardMarkup=`<div class="pzb-xq-board"><svg class="pz-xq-lines" viewBox="0 0 800 900" preserveAspectRatio="none" aria-hidden="true">
+  <rect x="1" y="1" width="798" height="898" fill="#efd5a8" stroke="#85552f" stroke-width="8"/>
+  <g transform="translate(45 45) scale(.8875 .9)" fill="none" stroke="#85552f" stroke-width="5" stroke-linecap="square">
+    <path d="M0 0H800 M0 100H800 M0 200H800 M0 300H800 M0 400H800 M0 500H800 M0 600H800 M0 700H800 M0 800H800 M0 900H800"/>
+    <path d="M0 0V900 M800 0V900 M100 0V400 M100 500V900 M200 0V400 M200 500V900 M300 0V400 M300 500V900 M400 0V400 M400 500V900 M500 0V400 M500 500V900 M600 0V400 M600 500V900 M700 0V400 M700 500V900"/>
+    <path d="M300 0L500 200 M500 0L300 200 M300 700L500 900 M500 700L300 900"/>
+  </g>
+  <rect x="46" y="406" width="708" height="88" fill="#efd5a8"/>
+  <g fill="#85552f" font-size="40" font-weight="700" text-anchor="middle">
+    <text x="250" y="465">楚河</text><text x="550" y="465">漢界</text>
+  </g>
+</svg>${cells}</div>`;
+    } else {
+      for(let visual=0;visual<n;visual++) {
+        const sq=rotate?n-1-visual:visual, piece=pos.b[sq]||'', x=sq%eng.W, y=Math.floor(sq/eng.W);
+        const dark=((x+y)%2===1), selected=sq===selectedSquare;
+        cells+=`<button type="button" data-act="square" data-square="${sq}" class="pzb-square ${dark?'dark':''} ${selected?'selected':''} ${targets.has(sq)?'target':''}" ${canMove?'':'disabled'} aria-label="${x+1},${y+1}">${piece?`<i class="${pieceSide(piece)}">${GLYPH.chess[piece]||piece}</i>`:''}</button>`;
+      }
+      boardMarkup=`<div class="pzb-board chess" style="grid-template-columns:repeat(8,minmax(0,1fr))">${cells}</div>`;
     }
     const mineSeat=mySide==='w'?'Trắng/Đỏ':mySide==='b'?'Đen':'Người xem';
     const key=kind==='chess'?G.chess.positionKey(pos):'';
     const canClaim50=kind==='chess'&&canMove&&(pos.half||0)>=100;
     const canClaimRepeat=kind==='chess'&&canMove&&Number(bundle.positionCounts?.[key]||0)>=3;
     return `<div class="pzb-board-wrap"><div class="pzb-player-strip"><span>⚪ ${esc(room.members.find(m=>m.seat==='white')?.name||'Chờ người chơi')}</span><span>⚫ ${esc(room.members.find(m=>m.seat==='black')?.name||'Chờ người chơi')}</span></div>
-      <div class="pzb-board ${kind}" style="grid-template-columns:repeat(${eng.W},minmax(0,1fr))">${cells}</div>
+      ${boardMarkup}
       <div class="pzb-board-status">${game.status==='playing'?(canMove?'Đến lượt bạn':`Đang chờ ${pos.turn==='w'?'Trắng/Đỏ':'Đen'} đi`):esc(game.result_reason||'Ván cờ chờ bắt đầu')}</div>
       <div class="pzb-game-actions">${canClaim50?'<button data-act="claim" data-reason="50moves">Tuyên bố hòa 50 nước</button>':''}${canClaimRepeat?'<button data-act="claim" data-reason="repetition">Tuyên bố hòa lặp 3 lần</button>':''}</div>
       <small class="pzb-hint">${mySide?'Bạn đang ở vị trí '+mineSeat+'.':'Bạn đang xem ván đấu; chỉ người đến lượt mới được đi.'} Nước đi hợp lệ được kiểm tra trước khi lưu lên Supabase.</small>

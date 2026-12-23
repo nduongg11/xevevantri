@@ -166,6 +166,11 @@
     }
   };
 
+  // Both UI layers call G.chess.side(piece) / G.xiangqi.side(piece).
+  // Export the shared side helper on each engine so Xiangqi pieces render correctly.
+  chess.side = side;
+  xiangqi.side = side;
+
   root.PZGames={chess,xiangqi};
   if(typeof module!=='undefined')module.exports=root.PZGames;
 })(typeof window!=='undefined'?window:globalThis);
