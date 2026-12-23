@@ -152,9 +152,26 @@
   function render() {
     if(!host || !host.isConnected) return;
     const content=$('pzb-content'); if(!content)return;
-    const room=currentRoom(); content.innerHTML=room?renderRoom(room):renderRoomList();
+    const room=currentRoom();
+    if(room) {
+      content.innerHTML=renderRoom(room);
+    } else if(content.querySelector('#pzb-create-form')) {
+      // Keep the create form mounted while polling/realtime refreshes run.
+      // Replacing it on every refresh used to erase characters while the
+      // guest was typing the room code or name.
+      const live=content.querySelector('#pzb-room-list-live');
+      if(live) live.innerHTML=renderRoomListLive();
+      else content.innerHTML=renderRoomList();
+    } else {
+      content.innerHTML=renderRoomList();
+    }
     const tiles=$('pzb-audio-tiles');
     if(tiles) for(const peer of peers.values()) if(peer.audio) tiles.appendChild(peer.audio);
+  }
+
+  function renderRoomListLive() {
+    return `<div class="pzb-list-title"><b>Danh sách phòng đang mở</b><span>${rooms.length} phòng</span></div>
+      ${rooms.length?`<div class="pzb-room-grid">${rooms.map(roomCard).join('')}</div>`:'<div class="pzb-empty">Chưa có phòng cờ nào. Bạn có thể tạo phòng đầu tiên ở trên.</div>'}`;
   }
 
   function renderRoomList() {
@@ -162,15 +179,14 @@
     return `<form class="pzb-create" id="pzb-create-form">
       <div class="pzb-create-title">＋ Tạo phòng cờ mới</div>
       <div class="pzb-form-grid">
-        <label>Mã phòng<input name="code" minlength="3" maxlength="16" required pattern="[A-Za-z0-9_-]{3,16}" placeholder="VD: CO_VUA01"></label>
+        <label>Mã phòng<input name="code" minlength="3" maxlength="16" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{2,15}" title="3–16 ký tự; bắt đầu bằng chữ hoặc số; chỉ dùng chữ, số, dấu gạch dưới hoặc gạch ngang." placeholder="VD: CO_VUA01"></label>
         <label>Tên phòng<input name="name" minlength="2" maxlength="60" required placeholder="VD: Cờ vua giao lưu tối nay"></label>
         <label>Loại cờ<select name="game_type"><option value="chess">♟ Cờ vua</option><option value="xiangqi">帥 Cờ tướng</option></select></label>
       </div>
       <button class="pzb-primary" type="submit">Tạo phòng công khai</button>
       <small>Người tạo sẽ giữ vị trí Trắng/Đỏ. Người khác có thể vào xem và xin vào chơi.</small>
     </form>
-    <div class="pzb-list-title"><b>Danh sách phòng đang mở</b><span>${rooms.length} phòng</span></div>
-    ${rooms.length?`<div class="pzb-room-grid">${rooms.map(roomCard).join('')}</div>`:'<div class="pzb-empty">Chưa có phòng cờ nào. Bạn có thể tạo phòng đầu tiên ở trên.</div>'}
+    <div id="pzb-room-list-live">${renderRoomListLive()}</div>
     <div class="pzb-note">Tài khoản khách: <b>${esc(a?.name||'Khách')}</b>. Danh sách phòng giới hạn theo mã sân của phiên đăng nhập hiện tại.</div>`;
   }
 
@@ -263,7 +279,10 @@
       const res=await call('pz_board_create_room',{p_token:actorToken(),p_code:code,p_name:name,p_game_type:kind,p_initial_state:initialBundle(kind)});
       if(res.status==='code_taken')return notify('Mã phòng đã có người sử dụng. Hãy chọn mã khác.','error');
       if(res.status==='name_taken')return notify('Tên phòng đang được sử dụng. Hãy đặt tên riêng khác.','error');
-      if(res.status!=='ok')throw new Error('Không tạo được phòng (mã/tên hoặc dữ liệu không hợp lệ).');
+      if(res.status==='invalid')return notify('Thông tin chưa hợp lệ: mã phòng cần 3–16 ký tự, bắt đầu bằng chữ/số; tên phòng tối thiểu 2 ký tự.','error');
+      if(res.status==='invalid_state')return notify('Không tạo được trạng thái bàn cờ ban đầu. Hãy tải lại trang và thử lại.','error');
+      if(res.status==='unauthorized')return notify('Phiên khách không còn hợp lệ. Hãy vào lại sảnh chờ rồi tạo phòng.','error');
+      if(res.status!=='ok')throw new Error('Không tạo được phòng: '+String(res.status||'lỗi không xác định'));
       activeRoomId=res.room_id; selectedSquare=-1; await refresh(); await ensureVoiceChannel(currentRoom()); notify('Đã tạo phòng cờ công khai.','success');
     } catch(e){showError(e);}
   }
