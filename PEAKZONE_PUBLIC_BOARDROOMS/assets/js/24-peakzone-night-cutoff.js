@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   const modeByCourt = new Map();
+  const canReopenByCourt = new Map();
   const norm = v => String(v || '').trim().toUpperCase();
   const localTimeCutoff = () => {
     try {
@@ -36,6 +37,7 @@
       if (error) throw error;
       if (data?.status !== 'ok') throw new Error(data?.status || 'Không đọc được trạng thái sảnh.');
       modeByCourt.set(c, data.social_lounge === true);
+      canReopenByCourt.set(c, data.can_reopen === true);
       renderOwnerControl();
       showBanner();
       return data.social_lounge === true;
@@ -80,10 +82,19 @@
     const button = panel.querySelector('#pzOwnerSocialModeReopen');
     const c = currentCourt();
     const active = c && modeByCourt.has(c) ? modeByCourt.get(c) : null;
+    const canReopen = c && canReopenByCourt.has(c) ? canReopenByCourt.get(c) : false;
     if (status) status.textContent = active === true
-      ? 'Đang ở chế độ giao lưu · Đã khóa điểm danh và ghép trận mới.'
-      : active === false ? 'Đang mở hoạt động thi đấu bình thường.' : 'Chưa đọc được trạng thái máy chủ.';
-    if (button) { button.disabled = active !== true; button.style.opacity = active === true ? '1' : '.45'; button.style.cursor = active === true ? 'pointer' : 'not-allowed'; }
+      ? (canReopen
+          ? 'Đang ở chế độ giao lưu · Chủ sân có thể bắt đầu ngày xé vé mới.'
+          : 'Đang ở chế độ giao lưu · Chỉ mở lại hoạt động sau 00:00 và trước 21:00.')
+      : active === false ? 'Đang mở hoạt động thi đấu bình thường.' : 'Chưa đọc được trạng thái máy chủ. Kiểm tra SQL37 và kết nối Supabase.';
+    if (button) {
+      const enabled = active === true && canReopen === true;
+      button.disabled = !enabled;
+      button.style.opacity = enabled ? '1' : '.45';
+      button.style.cursor = enabled ? 'pointer' : 'not-allowed';
+      button.title = active === true && !canReopen ? 'Chức năng mở ngày mới khả dụng sau 00:00 và trước 21:00.' : '';
+    }
   }
   async function reopenPlay() {
     const button = document.getElementById('pzOwnerSocialModeReopen');
@@ -95,7 +106,11 @@
       if (!token) token = await owner.login();
       if (!token || token === 'absent') throw new Error('Không xác thực được chủ sân. Vui lòng đăng nhập lại.');
       const result = await owner.call('pz_lobby_set_social_mode', { p_owner: token, p_social: false });
-      if (result?.status !== 'ok') throw new Error(result?.status === 'unauthorized' ? 'Phiên chủ sân đã hết hạn. Vui lòng đăng nhập lại.' : 'Máy chủ chưa mở lại được hoạt động.');
+      if (result?.status !== 'ok') {
+        if (result?.status === 'unauthorized') throw new Error('Phiên chủ sân đã hết hạn. Vui lòng đăng nhập lại.');
+        if (result?.status === 'cutoff_active') throw new Error('Đang trong khung giờ Trà đá Vân Trì (21:00–24:00). Chủ sân có thể mở ngày xé vé mới sau 00:00.');
+        throw new Error('Máy chủ chưa mở lại được hoạt động: ' + String(result?.status || 'không rõ lỗi'));
+      }
       await window.PZRefreshSocialMode();
       try { window.toast?.('Đã kết thúc Trà đá Vân Trì và mở xé vé cho ngày mới.', 'success'); } catch (_) {}
     } catch (e) {
