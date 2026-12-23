@@ -1,4 +1,2 @@
-"$schema" = "https://open-api.netlify.com/netlify.schema.json"
-
 [build]
-  publish = "xevevantri-dung-cau-truc (1)"
+publish = "."
