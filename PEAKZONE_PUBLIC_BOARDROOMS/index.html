@@ -8794,7 +8794,7 @@ ${currentRoom.id ? `<p class="text-[11px] text-cyan-200 mt-1.5">🎟️ Vé <b>$
                 </button>
                 <button type="button" onclick="window.PZLobbyOpen && window.PZLobbyOpen()" class="pz-guest-action-btn pz-guest-action-lobby" aria-label="Vào sảnh chờ">
                     <span class="pz-guest-action-icon" aria-hidden="true">💬</span>
-                    <span class="pz-guest-action-copy"><b>VÀO SẢNH CHỜ</b><small>Chat và giao lưu</small></span>
+                    <span class="pz-guest-action-copy"><b>${window.PZIsXeveSocialMode?.() ? 'VÀO TRÀ ĐÁ VÂN TRÌ' : 'VÀO SẢNH CHỜ'}</b><small>${window.PZIsXeveSocialMode?.() ? 'Giao lưu tự do · không cần điểm danh' : 'Chat và giao lưu'}</small></span>
                 </button>
             </div>
             <button type="button" onclick="window.PZLobbyExit && window.PZLobbyExit()" class="pz-guest-action-btn pz-guest-action-exit" aria-label="Thoát phòng hiện tại">
@@ -11792,8 +11792,8 @@ setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
 <style>body.pz-guest-mode :is([onclick^="openAddPlayerModal"],[onclick="openManualMatchModal()"],[onclick="autoPairMatch()"]){display:none!important}</style>
 <script src="/assets/js/21-peakzone-games.js"></script>
 <script src="/assets/js/21-peakzone-game.js"></script>
-    <script src="/assets/js/22-peakzone-lobby.js?v=20261224-zalo-sync-01"></script>
-    <script src="/assets/js/23-peakzone-public-boardrooms.js?v=20261224-form-persist-02"></script>
+    <script src="/assets/js/22-peakzone-lobby.js?v=20261224-social-no-checkin-01"></script>
+    <script src="/assets/js/23-peakzone-public-boardrooms.js?v=20261224-piece-clarity-01"></script>
 <script src="/assets/js/17-push-notifications.js"></script>
 <script>
 /* Khách trong phòng được điều phối trận của chính phòng đó */
