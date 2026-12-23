@@ -662,8 +662,10 @@
     const now = imMuted();
     if (was !== now) {
       stream?.getVideoTracks().forEach(t => { t.enabled = !now; });
+      if (screenTrack) screenTrack.enabled = !now;
+      try { if (stream) signal(Object.assign({ type: 'media-state' }, selfMediaState())); } catch (_) {}
       toast(now ? 'Chủ sân đã KHÓA MÕM bạn: tạm khóa chat và video.' : 'Bạn đã được mở khóa chat và video.', now ? 'error' : 'success');
-      renderCall();
+      renderCall(); refreshLocalTile();
     }
     const input = $('pzlText'), btn = $('pzlSend');
     if (input) { input.disabled = btn.disabled = now; input.placeholder = now ? '🔇 Bạn đang bị khóa chat' : 'Nhắn cả phòng…'; }
@@ -671,13 +673,24 @@
   }
   // Máy người xem tự bỏ hình của người bị khóa (giữ tiếng), kể cả khi máy người đó vẫn gửi.
   function paint(el) {
-    const id = el.id.slice('pzlVid-'.length), v = el.querySelector('video'), blocked = muted.has(id === 'me' ? me?.id : id);
-    const src = !el.media ? null : blocked ? (el.media.getAudioTracks().length ? new MediaStream(el.media.getAudioTracks()) : null) : el.media;
-    if (el.shown !== blocked || el.source !== el.media) {
-      el.shown = blocked; el.source = el.media; v.srcObject = src;
+    const id = el.id.slice('pzlVid-'.length), v = el.querySelector('video'), avatar = el.querySelector('.pzl-meet-avatar');
+    const blocked = muted.has(id === 'me' ? me?.id : id);
+    const src = !el.media ? null : blocked ? new MediaStream(el.media.getAudioTracks()) : el.media;
+    const state = id === 'me' ? selfMediaState() : (mediaStates.get(id) || { mic: true, camera: true, sharing: false });
+    const videoTrack = src?.getVideoTracks?.().find(t => t.readyState === 'live' && t.enabled !== false);
+    const hasVideo = !!videoTrack && !blocked && state.camera !== false;
+    if (el.shown !== blocked || el.source !== el.media || el.hasVideo !== hasVideo) {
+      el.shown = blocked; el.source = el.media; el.hasVideo = hasVideo;
+      // Keep the media element attached even in audio-only mode so remote sound continues.
+      v.srcObject = src;
+      v.style.opacity = hasVideo ? '1' : '0';
       if (src) v.play().catch(() => { v.controls = true; });
+      avatar.hidden = hasVideo;
     }
-    el.querySelector('figcaption').textContent = el.label + (blocked ? ' • 🔇 video đã khóa' : '');
+    const flags = [state.mic === false ? '🎙 Mic tắt' : '🎙', state.sharing ? 'Đang chia sẻ màn hình' : (state.camera === false ? 'Camera tắt' : '')].filter(Boolean).join(' · ');
+    el.querySelector('.pzl-meet-name').textContent = el.label || 'Thành viên';
+    el.querySelector('.pzl-meet-badges').textContent = blocked ? '🔇 Đã bị khóa video' : flags;
+    el.classList.toggle('camera-off', !hasVideo);
   }
   const member = id => me && (cache[me.room] || []).find(e => e.id === id);
 
@@ -1025,142 +1038,250 @@
     box.innerHTML = `<div class="pz-game-head"><div><button type="button" class="pzl-board-back" data-board-menu="1">← Phòng cờ</button><span class="pz-game-kicker">VÂN TRÌ • PHÒNG CỜ</span><h3>${KIND[tab]}</h3><p>Đối thủ: <b>${h(game.foeName)}</b></p></div><button class="pz-game-exit" data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><div class="pz-game-status"><span class="pz-live-dot"></span><b>${h(status)}</b><small>${h(turnLabel)}</small></div><div class="pz-board-frame"><div class="pz-board-caption"><span>Bạn · ${game.white ? 'Quân Trắng/Đỏ' : 'Quân Đen'}</span><span>${h(game.foeName)} · ${game.white ? 'Quân Đen' : 'Quân Trắng/Đỏ'}</span></div>${boardMarkup}</div><p class="pz-game-help">Chạm quân cờ để chọn, sau đó chạm giao điểm muốn đi. Nước đi không hợp lệ sẽ không được chấp nhận.</p>`;
   }
 
-  /* ---------- Gọi mic / video (WebRTC, nối trực tiếp giữa các máy) ---------- */
-  let stream = null, connectingCall = false;
-  const peers = new Map();   // id -> { pc, ice: [] }
+  /* ---------- Phòng họp video kiểu Meet, dùng chung cho khách và chủ sân ---------- */
+  let stream = null, connectingCall = false, screenStream = null, screenTrack = null;
+  const peers = new Map();   // id -> { pc, ice: [], offerSent, needsNegotiation }
+  const mediaStates = new Map();
+  const activeVideoTrack = () => screenTrack || stream?.getVideoTracks().find(t => t.readyState === 'live') || null;
+  const localMicTrack = () => stream?.getAudioTracks().find(t => t.readyState === 'live') || null;
+  function selfMediaState() {
+    const audio = localMicTrack(), video = activeVideoTrack();
+    return { mic: !!audio && audio.enabled !== false, camera: !!video && video.enabled !== false, sharing: !!screenTrack };
+  }
+  function localPreviewStream() {
+    const tracks = [localMicTrack(), activeVideoTrack()].filter(Boolean);
+    return new MediaStream(tracks);
+  }
+  function refreshLocalTile() {
+    if (stream) tile('me', me?.isOwnerLounge ? 'Chủ sân (Bạn)' : 'Bạn', localPreviewStream());
+    updateMeetHeader();
+  }
+  function updateMeetHeader() {
+    const count = $('pzlMeetCount');
+    if (count) count.textContent = `${$('pzlVideos')?.querySelectorAll('figure').length || 0} người trong cuộc gọi`;
+    const status = $('pzlMeetStatus');
+    if (status) status.textContent = stream ? 'Đang ở trong cuộc gọi' : 'Chưa tham gia cuộc gọi';
+    const empty = $('pzlMeetEmpty');
+    if (empty) empty.hidden = !!stream || peers.size > 0;
+  }
   async function callUp(video) {
     if (stream || connectingCall) return;
-    connectingCall = true;
+    connectingCall = true; renderCall();
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: 'user', width: { ideal: 480 } } : false });
-      if (!me) return s.getTracks().forEach(t => t.stop());
-      stream = s; if (imMuted()) s.getVideoTracks().forEach(t => { t.enabled = false; }); tile('me', 'Bạn', stream); await signal({ type: 'hello' });
-    } catch (e) { toast('Không mở được mic/camera. Hãy cấp quyền cho trang.', 'error'); }
+      let s;
+      try {
+        s = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } : false });
+      } catch (e) {
+        if (!video) throw e;
+        toast('Không mở được camera; đang thử vào cuộc gọi bằng micro.', 'info');
+        s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+      if (!me) { s.getTracks().forEach(t => t.stop()); return; }
+      stream = s;
+      if (imMuted()) stream.getVideoTracks().forEach(t => { t.enabled = false; });
+      refreshLocalTile();
+      await signal(Object.assign({ type: 'hello' }, selfMediaState()));
+      await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+    } catch (e) {
+      const denied = e?.name === 'NotAllowedError' || e?.name === 'PermissionDeniedError';
+      toast(denied ? 'Bạn chưa cấp quyền micro/camera cho trình duyệt.' : 'Không mở được micro/camera. Hãy kiểm tra thiết bị và quyền truy cập.', 'error');
+    } finally { connectingCall = false; renderCall(); updateMeetHeader(); }
+  }
+  async function addOutgoingTracks(pc) {
+    const audio = localMicTrack(), video = activeVideoTrack();
+    for (const [kind, track] of [['audio', audio], ['video', video]]) {
+      let transceiver = pc.getTransceivers().find(t => t.receiver?.track?.kind === kind);
+      if (track) {
+        if (transceiver) {
+          if (transceiver.sender.track !== track) await transceiver.sender.replaceTrack(track);
+          if (transceiver.direction !== 'sendrecv') transceiver.direction = 'sendrecv';
+        } else {
+          pc.addTrack(track, new MediaStream([track]));
+        }
+      } else if (!transceiver) {
+        pc.addTransceiver(kind, { direction: 'recvonly' });
+      }
+    }
+  }
+  async function createPeerOffer(id, peer) {
+    if (!peer || peer.pc.signalingState !== 'stable') { if (peer) peer.needsNegotiation = true; return; }
+    if (me.id > id) { await signal({ type: 'renegotiate', to: id }); return; }
+    peer.needsNegotiation = false;
+    await addOutgoingTracks(peer.pc);
+    await peer.pc.setLocalDescription(await peer.pc.createOffer());
+    await signal({ type: 'offer', to: id, data: peer.pc.localDescription.toJSON() });
+  }
+  async function renegotiateVideo(track) {
+    for (const [id, peer] of peers) {
+      let transceiver = peer.pc.getTransceivers().find(t => t.receiver?.track?.kind === 'video');
+      if (!transceiver) transceiver = peer.pc.addTransceiver('video', { direction: track ? 'sendrecv' : 'recvonly' });
+      if (transceiver.sender.track !== (track || null)) await transceiver.sender.replaceTrack(track || null);
+      const nextDirection = track ? 'sendrecv' : 'recvonly';
+      const changed = transceiver.direction !== nextDirection;
+      transceiver.direction = nextDirection;
+      if (changed || track) await createPeerOffer(id, peer);
+    }
+  }
+  async function enableCamera() {
+    if (!stream || connectingCall || activeVideoTrack()) return;
+    connectingCall = true; renderCall();
+    try {
+      const cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const track = cam.getVideoTracks()[0];
+      if (!track) throw new Error('Không tìm thấy camera.');
+      stream.addTrack(track);
+      await renegotiateVideo(track);
+      refreshLocalTile();
+      await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+    } catch (e) { toast('Không bật được camera. Hãy kiểm tra quyền truy cập camera.', 'error'); }
     finally { connectingCall = false; renderCall(); }
   }
+  async function toggleMic() {
+    if (!stream || imMuted()) return;
+    const track = localMicTrack(); if (!track) return;
+    track.enabled = !track.enabled;
+    refreshLocalTile(); renderCall();
+    await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+  }
+  async function toggleCamera() {
+    if (!stream || imMuted()) return;
+    const track = stream.getVideoTracks().find(t => t.readyState === 'live');
+    if (!track) return enableCamera();
+    track.enabled = !track.enabled;
+    refreshLocalTile(); renderCall();
+    await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+  }
+  async function startScreenShare() {
+    if (!stream || screenStream) return;
+    if (!navigator.mediaDevices?.getDisplayMedia) return toast('Trình duyệt hoặc thiết bị này chưa hỗ trợ chia sẻ màn hình.', 'error');
+    try {
+      screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false });
+      screenTrack = screenStream.getVideoTracks()[0] || null;
+      if (!screenTrack) throw new Error('Không lấy được luồng màn hình.');
+      await renegotiateVideo(screenTrack);
+      screenTrack.onended = () => stopScreenShare(true);
+      refreshLocalTile(); renderCall();
+      await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+    } catch (e) {
+      screenStream?.getTracks().forEach(t => t.stop()); screenStream = null; screenTrack = null;
+      renderCall();
+      if (e?.name !== 'NotAllowedError') toast('Không thể chia sẻ màn hình: ' + (e?.message || 'lỗi thiết bị'), 'error');
+    }
+  }
+  async function stopScreenShare(fromEnded=false) {
+    if (!screenStream && !screenTrack) return;
+    const old = screenStream; screenStream = null; screenTrack = null;
+    if (!fromEnded) old?.getTracks().forEach(t => t.stop());
+    const camera = stream?.getVideoTracks().find(t => t.readyState === 'live') || null;
+    await renegotiateVideo(camera);
+    refreshLocalTile(); renderCall();
+    await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+  }
+  async function toggleScreenShare() { if (screenStream) await stopScreenShare(); else await startScreenShare(); }
   function hangUp() {
     if (stream) { signal({ type: 'bye' }); stream.getTracks().forEach(t => t.stop()); stream = null; }
+    if (screenStream) { screenStream.getTracks().forEach(t => t.stop()); screenStream = null; }
+    screenTrack = null;
     [...peers.keys()].forEach(closePeer);
-    $('pzlVid-me')?.remove(); renderCall();
+    $('pzlVid-me')?.remove(); renderCall(); updateMeetHeader();
   }
-  function closePeer(id) { peers.get(id)?.pc.close(); peers.delete(id); $('pzlVid-' + id)?.remove(); }
+  function closePeer(id) { peers.get(id)?.pc.close(); peers.delete(id); mediaStates.delete(id); $('pzlVid-' + id)?.remove(); updateMeetHeader(); }
   function tile(id, name, media) {
     let el = $('pzlVid-' + id);
     if (!el) {
-      el = document.createElement('figure'); el.id = 'pzlVid-' + id;
-      el.innerHTML = `<video autoplay playsinline></video><figcaption></figcaption>`;
+      el = document.createElement('figure'); el.id = 'pzlVid-' + id; el.className = 'pzl-meet-tile';
+      el.innerHTML = `<video autoplay playsinline></video><div class="pzl-meet-avatar" aria-hidden="true"></div><div class="pzl-meet-overlay"><span class="pzl-meet-name"></span><span class="pzl-meet-badges"></span></div>`;
       $('pzlVideos').appendChild(el);
     }
-    el.querySelector('video').muted = id === 'me'; el.media = media; el.label = name;
-    paint(el);
+    el.querySelector('video').muted = id === 'me';
+    el.querySelector('.pzl-meet-avatar').textContent = String(name || 'P').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase() || 'P';
+    el.media = media; el.label = name;
+    paint(el); updateMeetHeader();
   }
   function makePeer(id, name) {
-    // Reuse peer đang tồn tại để không làm mất signaling state / ICE queue.
     const current = peers.get(id);
     if (current && current.pc.signalingState !== 'closed') return current;
-
     const pc = new RTCPeerConnection({ iceServers: ICE });
-    const peer = { pc, ice: [], offerSent: false };
-
-    pc.onicecandidate = e => {
-      if (e.candidate) {
-        signal({ type: 'ice', to: id, data: e.candidate.toJSON() });
-      }
+    const peer = { pc, ice: [], offerSent: false, needsNegotiation: false };
+    pc.onicecandidate = e => { if (e.candidate) signal({ type: 'ice', to: id, data: e.candidate.toJSON() }); };
+    pc.ontrack = e => {
+      const media = e.streams[0] || new MediaStream([e.track]);
+      tile(id, name, media);
     };
-    pc.ontrack = e => tile(id, name, e.streams[0] || new MediaStream([e.track]));
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') {
-        toast(`Không nối được cuộc gọi với ${name}.`, 'error');
-        closePeer(id);
-      }
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') closePeer(id);
+      else updateMeetHeader();
     };
-
-    peers.set(id, peer);
+    peers.set(id, peer); updateMeetHeader();
     return peer;
   }
-
   async function onRtc(m) {
     if (!me || !m || !m.from) return;
-
     const id = String(m.from).replace(/[^\w-]/g, '');
-    if (!id || id === me.id) return; // Bỏ tín hiệu do chính mình gửi.
-    if (m.to && m.to !== me.id) return;
-
+    if (!id || id === me.id || (m.to && m.to !== me.id)) return;
     if (m.type === 'bye') return closePeer(id);
-    if (!stream) return;
-
-    let peer = peers.get(id);
-
-    if (m.type === 'hello') {
-      // Chỉ máy có ID nhỏ hơn chủ động tạo offer.
-      if (me.id > id) return;
-
-      peer = peer || makePeer(id, m.name);
-      if (peer.offerSent) return;
-
-      const pc = peer.pc;
-      stream.getTracks().forEach(t => {
-        if (!pc.getSenders().some(sender => sender.track?.kind === t.kind)) {
-          pc.addTrack(t, stream);
-        }
-      });
-      ['audio', 'video'].forEach(kind => {
-        if (!stream.getTracks().some(t => t.kind === kind) &&
-            !pc.getTransceivers().some(t => t.receiver.track.kind === kind)) {
-          pc.addTransceiver(kind, { direction: 'recvonly' });
-        }
-      });
-
-      peer.offerSent = true;
-      await pc.setLocalDescription(await pc.createOffer());
-      return signal({ type: 'offer', to: id, data: pc.localDescription.toJSON() });
+    if (m.type === 'media-state' || m.type === 'hello') {
+      mediaStates.set(id, { mic: m.mic !== false, camera: m.camera !== false, sharing: m.sharing === true });
+      const existingTile = $('pzlVid-' + id); if (existingTile) paint(existingTile);
+      if (m.type === 'media-state') return;
     }
-
+    if (!stream) return;
+    let peer = peers.get(id);
+    if (m.type === 'hello') {
+      if (me.id > id) return;
+      peer = peer || makePeer(id, m.name || 'Thành viên');
+      if (peer.offerSent) return;
+      await addOutgoingTracks(peer.pc);
+      peer.offerSent = true;
+      await peer.pc.setLocalDescription(await peer.pc.createOffer());
+      return signal({ type: 'offer', to: id, data: peer.pc.localDescription.toJSON() });
+    }
+    if (m.type === 'renegotiate') {
+      if (me.id > id) return;
+      peer = peer || makePeer(id, m.name || 'Thành viên');
+      const transceiver = peer.pc.getTransceivers().find(t => t.receiver?.track?.kind === 'video');
+      if (transceiver && transceiver.direction === 'recvonly') transceiver.direction = 'sendrecv';
+      await createPeerOffer(id, peer);
+      return;
+    }
     if (m.type === 'offer') {
-      // Máy ID nhỏ hơn giữ vai trò offerer; máy ID lớn hơn trả lời.
       if (me.id < id) return;
-
-      peer = peer || makePeer(id, m.name);
+      peer = peer || makePeer(id, m.name || 'Thành viên');
       const pc = peer.pc;
       if (pc.signalingState !== 'stable') return;
-
       await pc.setRemoteDescription(m.data);
-      stream.getTracks().forEach(t => {
-        if (!pc.getSenders().some(sender => sender.track?.kind === t.kind)) {
-          pc.addTrack(t, stream);
-        }
-      });
-      ['audio', 'video'].forEach(kind => {
-        if (!stream.getTracks().some(t => t.kind === kind) &&
-            !pc.getTransceivers().some(t => t.receiver.track.kind === kind)) {
-          pc.addTransceiver(kind, { direction: 'recvonly' });
-        }
-      });
-
+      await addOutgoingTracks(pc);
       await pc.setLocalDescription(await pc.createAnswer());
       await signal({ type: 'answer', to: id, data: pc.localDescription.toJSON() });
     } else if (m.type === 'answer' && peer) {
-      if (peer.pc.signalingState === 'have-local-offer') {
-        await peer.pc.setRemoteDescription(m.data);
-      }
+      if (peer.pc.signalingState === 'have-local-offer') await peer.pc.setRemoteDescription(m.data);
+      if (peer.needsNegotiation) await createPeerOffer(id, peer);
     } else if (m.type === 'ice') {
-      peer = peer || makePeer(id, m.name);
+      peer = peer || makePeer(id, m.name || 'Thành viên');
       if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(m.data);
       else peer.ice.push(m.data);
       return;
     }
-
-    // Áp dụng ICE đã đến trước offer/answer sau khi có remote description.
     if (peer?.pc.remoteDescription) {
-      for (const candidate of peer.ice.splice(0)) {
-        await peer.pc.addIceCandidate(candidate);
-      }
+      for (const candidate of peer.ice.splice(0)) await peer.pc.addIceCandidate(candidate);
     }
   }
   function renderCall() {
     const bar = $('pzlCallBar'); if (!bar) return;
-    bar.innerHTML = !stream ? `<button data-call="mic" class="go">🎙️ Gọi mic</button><button data-call="video" class="go">📹 Gọi video</button>`
-      : stream.getTracks().map(t => t.kind === 'video' && imMuted() ? '<button disabled>📷 Camera: đã khóa</button>' : `<button data-track="${t.kind}">${t.kind === 'audio' ? '🎙️ Mic' : '📷 Camera'}: ${t.enabled ? 'bật' : 'tắt'}</button>`).join('') + `<button data-call="end" class="bad">Rời cuộc gọi</button>`;
+    const prejoin = $('pzlMeetPrejoin');
+    if (!stream) {
+      if (prejoin) prejoin.hidden = false;
+      bar.innerHTML = '';
+      updateMeetHeader();
+      return;
+    }
+    if (prejoin) prejoin.hidden = true;
+    const mic = localMicTrack(), camera = stream.getVideoTracks().find(t => t.readyState === 'live');
+    const videoActive = !!activeVideoTrack() && activeVideoTrack().enabled !== false;
+    const micLabel = mic?.enabled ? 'Tắt mic' : 'Bật mic';
+    const cameraLabel = screenStream ? 'Dừng chia sẻ' : (camera ? (camera.enabled ? 'Tắt camera' : 'Bật camera') : 'Bật camera');
+    bar.innerHTML = `<div class="pzl-meet-controls"><button type="button" data-call="mic-toggle" class="pzl-meet-control ${mic?.enabled ? '' : 'off'}" aria-label="${micLabel}"><span>${mic?.enabled ? '🎙️' : '🔇'}</span><small>${micLabel}</small></button><button type="button" data-call="camera-toggle" class="pzl-meet-control ${videoActive ? '' : 'off'}" aria-label="${cameraLabel}"><span>${videoActive ? '📹' : '📷'}</span><small>${cameraLabel}</small></button><button type="button" data-call="screen" class="pzl-meet-control ${screenStream ? 'active' : ''}" aria-label="Chia sẻ màn hình"><span>▣</span><small>${screenStream ? 'Dừng chia sẻ' : 'Chia sẻ màn hình'}</small></button><button type="button" data-call="end" class="pzl-meet-end" aria-label="Rời cuộc gọi"><span>☎</span><small>Rời cuộc gọi</small></button></div>`;
+    updateMeetHeader();
   }
 
   /* ---------- Màn hình phòng ---------- */
@@ -1232,7 +1353,7 @@
 #pzl .board button{aspect-ratio:1;padding:0;min-height:0;min-width:0;border-radius:0;background:#f0d9b5;display:flex;align-items:center;justify-content:center;font-size:min(8vw,36px);line-height:1}#pzl .board button.dk{background:#b58863}#pzl .board.xiangqi button.river{background:#e6c79b}#pzl .board button.sel{background:#facc15}#pzl .board button.to{box-shadow:inset 0 0 0 4px #16a34a}
 #pzl .board i{font-style:normal}#pzl .chess i.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}#pzl .chess i.b{color:#111}#pzl .xiangqi i{width:88%;aspect-ratio:1;border-radius:50%;background:#fff7ed;border:2px solid currentColor;display:flex;align-items:center;justify-content:center;font-size:min(6vw,24px);font-weight:700}#pzl .xiangqi i.w{color:#b91c1c}#pzl .xiangqi i.b{color:#111}
 #pzlLog{height:45vh;overflow:auto;overflow-wrap:anywhere}#pzlLog p{color:#e2e8f0}#pzlLog audio{display:block;max-width:100%;width:260px;margin-top:6px}#pzlLog p.mine b{color:#67e8f9}#pzl form{display:flex;gap:6px;flex-wrap:wrap}#pzl input{flex:1 1 100%;min-width:0;background:#142238;color:#fff;border:1px solid #475569;border-radius:10px;padding:8px}
-#pzlVideos{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}#pzlVideos figure{margin:0;background:#000;border-radius:10px;overflow:hidden}#pzlVideos video{width:100%;aspect-ratio:4/3;object-fit:cover}#pzlVideos figcaption{padding:4px 8px;font-size:12px}#pzlCallBar{display:flex;gap:6px;flex-wrap:wrap}
+#pzlVideos{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-content:center;width:100%;min-height:180px}#pzlVideos figure{margin:0;background:#000;border-radius:14px;overflow:hidden}#pzlVideos video{width:100%;aspect-ratio:16/9;object-fit:cover}#pzlVideos figcaption{padding:4px 8px;font-size:12px}#pzlCallBar{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
 #toastContainer{z-index:10050!important}
 /* Giao diện sảnh chờ sáng theo mẫu Vân Trì */
 #pzl{background:linear-gradient(135deg,#eef8f4 0%,#f7f8fb 52%,#fff8ed 100%);color:#172033;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px}
@@ -1396,6 +1517,52 @@
 #pzl .pzl-chat-send{width:40px;min-width:40px;height:40px;min-height:40px;border-radius:50%!important;padding:0!important;background:#1686d9!important;color:#fff!important;font-size:19px}
 #pzl .pzl-chat-tool:disabled,#pzl .pzl-chat-send:disabled{opacity:.45}
 @media(max-width:640px){#pzl #pzlPane-chat{border-radius:12px}#pzlLog{padding:10px 8px}#pzl .pzl-chat-body{max-width:86%}#pzl .pzl-chat-header{padding:9px 10px}}
+/* Meet-style shared video room: identical for guest and owner */
+#pzl #pzlPane-call{height:100%;min-height:0;display:flex;flex-direction:column;gap:0;padding:0!important;background:#111827;color:#f8fafc;border-radius:18px;overflow:hidden}
+#pzl .pzl-meet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;background:#182230;border-bottom:1px solid #334155;color:#f8fafc}
+#pzl .pzl-meet-head b{font-size:14px;font-weight:900;color:#f8fafc}
+#pzl .pzl-meet-head small{display:block;color:#a9b8ca;font-size:11px;margin-top:3px}
+#pzl .pzl-meet-count{padding:6px 10px;border-radius:999px;background:#283548;color:#e2e8f0;font-size:11px;font-weight:800;white-space:nowrap}
+#pzl .pzl-meet-stage{position:relative;display:flex;flex:1 1 auto;min-height:220px;overflow:auto;padding:14px;background:radial-gradient(ellipse at top,#26364b 0%,#111827 68%)}
+#pzl #pzlVideos{flex:1 1 auto;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-content:center;align-items:center;gap:12px;margin:0 auto;max-width:1200px}
+#pzl #pzlVideos figure.pzl-meet-tile{position:relative;aspect-ratio:16/9;min-height:180px;max-height:calc(60vh - 30px);background:#263548;border:1px solid #46556a;border-radius:16px;box-shadow:0 8px 24px #0004;overflow:hidden}
+#pzl #pzlVideos figure video{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;object-fit:cover;background:#101827}
+#pzl .pzl-meet-avatar{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 50% 35%,#435b78,#1b293a 70%);color:#f8fafc;font-size:clamp(42px,7vw,76px);font-weight:850;letter-spacing:.03em}
+#pzl .pzl-meet-overlay{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:30px 12px 10px;background:linear-gradient(transparent,#000b);color:#fff;pointer-events:none}
+#pzl .pzl-meet-name{font-size:13px;font-weight:850;color:#fff}
+#pzl .pzl-meet-badges{font-size:10px;color:#e2e8f0;text-align:right}
+#pzl .pzl-meet-empty{margin:auto;max-width:420px;text-align:center;color:#dbe7f5;padding:26px}
+#pzl .pzl-meet-empty .symbol{display:grid;place-items:center;width:66px;height:66px;margin:0 auto 13px;border-radius:50%;background:#29394f;font-size:30px}
+#pzl .pzl-meet-empty b{display:block;font-size:16px;color:#fff}
+#pzl .pzl-meet-empty small{display:block;margin-top:7px;color:#b7c5d6;line-height:1.5}
+#pzl .pzl-meet-prejoin{margin:0;padding:16px;background:#172333;border-top:1px solid #35445a;color:#fff;text-align:center}
+#pzl .pzl-meet-prejoin[hidden]{display:none!important}
+#pzl .pzl-meet-prejoin b{display:block;font-size:14px;color:#fff}
+#pzl .pzl-meet-prejoin p{margin:5px auto 12px;color:#b9c7d8;font-size:12px}
+#pzl .pzl-meet-join-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+#pzl .pzl-meet-join{min-width:150px;min-height:44px!important;border:0!important;border-radius:999px!important;background:#2d8bdb!important;color:#fff!important;font-weight:850}
+#pzl .pzl-meet-join.secondary{background:#334155!important}
+#pzl #pzlCallBar{flex:0 0 auto;padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px));background:#111827;border-top:1px solid #263548}
+#pzl .pzl-meet-controls{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap}
+#pzl .pzl-meet-control{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:76px;min-height:62px!important;padding:8px 5px!important;border:1px solid #4b5b70!important;border-radius:16px!important;background:#29384c!important;color:#fff!important}
+#pzl .pzl-meet-control span{font-size:20px;line-height:1}
+#pzl .pzl-meet-control small{font-size:10px;color:#e2e8f0;font-weight:750;white-space:nowrap}
+#pzl .pzl-meet-control.off{background:#4a2932!important;border-color:#824452!important}
+#pzl .pzl-meet-control.active{background:#1e5b50!important;border-color:#298675!important}
+#pzl .pzl-meet-end{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:84px;min-height:62px!important;padding:8px 10px!important;border:0!important;border-radius:16px!important;background:#d94355!important;color:#fff!important}
+#pzl .pzl-meet-end span{font-size:22px;line-height:1}
+#pzl .pzl-meet-end small{font-size:10px;color:#fff;font-weight:850;white-space:nowrap}
+@media(max-width:640px){
+ #pzl #pzlPane-call{border-radius:12px;min-height:0}
+ #pzl .pzl-meet-head{padding:10px 12px}
+ #pzl .pzl-meet-stage{padding:8px;min-height:180px}
+ #pzl #pzlVideos{grid-template-columns:1fr;gap:8px}
+ #pzl #pzlVideos figure.pzl-meet-tile{min-height:180px;max-height:none}
+ #pzl #pzlCallBar{padding:9px 6px calc(9px + env(safe-area-inset-bottom,0px))}
+ #pzl .pzl-meet-controls{gap:6px}
+ #pzl .pzl-meet-control{width:68px;min-height:58px!important;border-radius:13px!important}
+ #pzl .pzl-meet-control small,#pzl .pzl-meet-end small{font-size:9px}
+}
 #toastContainer{z-index:10050!important}`;
     document.head.appendChild(css);
     const el = document.createElement('div'); el.id = 'pzl';
@@ -1410,7 +1577,7 @@
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
 </section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-chat-header"><div class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b>🍵 Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><div id="pzlLog" aria-live="polite"></div><div id="pzlVoicePreview" hidden></div><form id="pzlForm"><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại">🎙</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn">➤</button></form></section>
-<section id="pzlPane-call" hidden><div id="pzlCallBar"></div><div id="pzlVideos"></div><p>Cuộc gọi chung cả phòng, nên dùng cho tối đa khoảng 6 người.</p></section></main>`;
+<section id="pzlPane-call" hidden><div class="pzl-meet-head"><div><b>📹 Trà đá Vân Trì · Phòng họp</b><small id="pzlMeetStatus">Chưa tham gia cuộc gọi</small></div><span class="pzl-meet-count" id="pzlMeetCount">0 người trong cuộc gọi</span></div><div class="pzl-meet-stage"><div id="pzlMeetEmpty" class="pzl-meet-empty"><span class="symbol">🎥</span><b>Cuộc gọi video và micro</b><small>Tham gia bằng micro hoặc camera. Thành viên và chủ sân cùng sử dụng một giao diện.</small></div><div id="pzlVideos"></div></div><div id="pzlMeetPrejoin" class="pzl-meet-prejoin"><b>Sẵn sàng tham gia?</b><p>Chọn cách vào phòng họp. Bạn có thể bật hoặc tắt micro và camera trong cuộc gọi.</p><div class="pzl-meet-join-actions"><button type="button" class="pzl-meet-join secondary" data-call="mic">🎙 Tham gia bằng mic</button><button type="button" class="pzl-meet-join" data-call="video">📹 Tham gia bằng video</button></div></div><div id="pzlCallBar"></div></section></main>`;
     document.body.appendChild(el);
     el.addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b || !me) return;
@@ -1434,8 +1601,11 @@
       else if (d.do === 'leave') leave();
       else if (d.do === 'start') setReady(!me.ready);
       else if (d.call === 'end') hangUp();
-      else if (d.call) callUp(d.call === 'video');
-      else if (d.track) { stream.getTracks().filter(t => t.kind === d.track).forEach(t => { t.enabled = !t.enabled; }); renderCall(); }
+      else if (d.call === 'mic') callUp(false);
+      else if (d.call === 'video') callUp(true);
+      else if (d.call === 'mic-toggle') toggleMic();
+      else if (d.call === 'camera-toggle') toggleCamera();
+      else if (d.call === 'screen') toggleScreenShare();
       else gameClick(b);
     });
     $('pzlForm').addEventListener('submit', async ev => {
