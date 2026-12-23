@@ -69,14 +69,14 @@
       .pzb-board-panel{overflow:hidden}.pzb-board-head{margin-bottom:12px}.pzb-board-wrap{max-width:680px;margin:auto}
       .pzb-player-strip{font-size:.82rem;padding:8px 4px;color:#d8e7f5}
       .pzb-board{display:grid;gap:1px;background:#4b5c6c;border:4px solid #a98a5b;border-radius:5px;overflow:hidden;aspect-ratio:1}
-      .pzb-square{display:grid;place-items:center;border-radius:0!important;padding:0!important;min-width:0;aspect-ratio:1;background:#e9d7b4;color:#17202a;font-size:clamp(18px,3.4vw,32px);line-height:1}
+      .pzb-square{display:grid;place-items:center;border-radius:0!important;padding:0!important;min-width:0;aspect-ratio:1;background:#e9d7b4;color:#17202a;font-size:clamp(27px,4.8vw,46px);line-height:1}
       .pzb-square.dark{background:#9c7953}.pzb-square.selected{outline:3px solid #facc15;outline-offset:-3px}.pzb-square.target{box-shadow:inset 0 0 0 4px #16a34a}
-      .pzb-square.river{background:#e7c98d}.pzb-square i{font-style:normal;font-weight:900;text-shadow:0 1px 1px #fff8}.pzb-square i.b{color:#111827}.pzb-square i.w{color:#f8fafc;text-shadow:0 1px 3px #111,1px 0 2px #111,-1px 0 2px #111}
+      .pzb-square.river{background:#e7c98d}.pzb-square i{font-family:"Segoe UI Symbol","DejaVu Sans",serif;font-style:normal;font-weight:900;filter:drop-shadow(0 2px 1px #0008);-webkit-text-stroke:.5px #263238}.pzb-square i.b{color:#111827;text-shadow:0 1px 0 #fff,0 0 2px #fff}.pzb-square i.w{color:#fffdf4;-webkit-text-stroke:1px #172033;text-shadow:0 1px 3px #111,1px 0 2px #111,-1px 0 2px #111}
       .pzb-xq-board{position:relative;width:min(100%,620px);aspect-ratio:8/9;margin:8px auto;background:#efd5a8;border:3px solid #85552f;border-radius:5px;overflow:visible;touch-action:manipulation}
       .pzb-xq-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
       .pzb-xq-point{position:absolute;transform:translate(-50%,-50%);width:11.5%;aspect-ratio:1;padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;display:grid;place-items:center;z-index:2}
-      .pzb-xq-point i{display:grid;place-items:center;width:78%;height:78%;border-radius:50%;border:2px solid #85552f;background:radial-gradient(circle at 35% 25%,#fffdf4,#e7c99a);box-shadow:0 2px 3px #60381755;font-style:normal;font-weight:900;font-size:clamp(14px,3.2vw,25px);line-height:1}
-      .pzb-xq-point i.w{color:#b42332}.pzb-xq-point i.b{color:#263238}
+      .pzb-xq-point i{display:grid;place-items:center;width:91%;height:91%;border-radius:50%;border:2.5px solid #704321;background:radial-gradient(circle at 32% 23%,#fffef8 0%,#f3ddb2 58%,#d7b47c 100%);box-shadow:0 3px 5px #3b241a70,inset 0 0 0 2px #fff8,inset 0 -2px 3px #70432155;font-family:"Microsoft YaHei","Noto Sans CJK SC","PingFang SC",sans-serif;font-style:normal;font-weight:950;font-size:clamp(18px,4.1vw,30px);line-height:1;letter-spacing:-.04em;-webkit-text-stroke:.3px currentColor}
+      .pzb-xq-point i.w{color:#a31325;text-shadow:0 1px 0 #fff,0 0 1px #fff}.pzb-xq-point i.b{color:#17212c;text-shadow:0 1px 0 #fff,0 0 1px #fff}
       .pzb-xq-point.selected i{box-shadow:0 0 0 4px #facc15,0 2px 3px #60381755}
       .pzb-xq-point.target i{box-shadow:0 0 0 4px #16a34a,0 2px 3px #60381755}
       .pzb-xq-point:disabled{opacity:1;cursor:default}
@@ -238,9 +238,9 @@
         const selected=sq===selectedSquare;
         cells+=`<button type="button" data-act="square" data-square="${sq}" class="pzb-xq-point ${selected?'selected':''} ${targets.has(sq)?'target':''}" style="left:${(5.625 + x*11.09375).toFixed(4)}%;top:${(5 + y*10).toFixed(4)}%" ${canMove?'':'disabled'} aria-label="Cột ${x+1}, hàng ${y+1}">${piece?`<i class="${pieceSide(piece)}">${GLYPH.xiangqi[piece]||piece}</i>`:''}</button>`;
       }
-      boardMarkup=`<div class="pzb-xq-board"><svg class="pz-xq-lines" viewBox="0 0 800 900" preserveAspectRatio="none" aria-hidden="true">
+      boardMarkup=`<div class="pzb-xq-board"><svg class="pzb-xq-lines" viewBox="0 0 800 900" preserveAspectRatio="none" aria-hidden="true">
   <rect x="1" y="1" width="798" height="898" fill="#efd5a8" stroke="#85552f" stroke-width="8"/>
-  <g transform="translate(45 45) scale(.8875 .9)" fill="none" stroke="#85552f" stroke-width="5" stroke-linecap="square">
+  <g transform="translate(45 45) scale(.8875 .9)" fill="none" stroke="#85552f" stroke-width="6" stroke-linecap="square">
     <path d="M0 0H800 M0 100H800 M0 200H800 M0 300H800 M0 400H800 M0 500H800 M0 600H800 M0 700H800 M0 800H800 M0 900H800"/>
     <path d="M0 0V900 M800 0V900 M100 0V400 M100 500V900 M200 0V400 M200 500V900 M300 0V400 M300 500V900 M400 0V400 M400 500V900 M500 0V400 M500 500V900 M600 0V400 M600 500V900 M700 0V400 M700 500V900"/>
     <path d="M300 0L500 200 M500 0L300 200 M300 700L500 900 M500 700L300 900"/>

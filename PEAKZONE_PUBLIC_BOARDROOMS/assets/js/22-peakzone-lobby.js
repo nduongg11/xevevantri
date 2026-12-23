@@ -103,7 +103,11 @@
     cache[String(code).toUpperCase()] = Array.isArray(rows) ? rows : [];
     if (auth?.kind === 'owner') ownerCacheLoaded.add(String(code).toUpperCase());
     const mine = cache[String(code).toUpperCase()].find(e => e.id === me?.id);
-    if (mine && Array.isArray(mine.time_slots)) { me.timeSlots = mine.time_slots; keep(); }
+    if (mine) {
+      me.socialOnly = !!mine.is_social_only;
+      if (Array.isArray(mine.time_slots)) me.timeSlots = mine.time_slots;
+      keep();
+    }
     problem = ''; warned = false;
     // Trang khách phải lấy hàng chờ từ cùng danh sách lobby trên Supabase,
     // không phụ thuộc state.players cục bộ của từng điện thoại.
@@ -324,7 +328,10 @@
     box.style.display = r && session?.role === 'admin' ? '' : 'none';
     if (!r || session?.role !== 'admin') return;
     const list = cache[String(r.code).toUpperCase()] || [];
-    const phones = new Set(list.map(e => dg(e.phone)));
+    const attendanceList = list.filter(e => !e.is_owner && !e.is_social_only);
+    const loungeGuests = list.filter(e => !e.is_owner);
+    const socialGuests = loungeGuests.filter(e => e.is_social_only);
+    const phones = new Set(attendanceList.map(e => dg(e.phone)));
     const walkIns = state.players.filter(p => p.roomId === r.id && !p.left && p.approved !== false && !p.viaLobby && !phones.has(dg(p.phone)));
     const om = ownerMute.code === String(r.code).toUpperCase() ? ownerMute : { muted: new Set(), log: [] };
     const displayQueue = typeof window.PZLobbyDisplayWaitingPlayers === 'function'
@@ -332,13 +339,14 @@
       : getSmartQueue(r);
     const queueMarkup = `<section class="pzl-queue-section"><div class="pzl-queue-title"><b>⏳ Danh sách chờ ghép trận</b><b>${displayQueue.length} người</b></div>${displayQueue.map((p,i)=>`<div class="pzl-queue-item"><span class="pzl-queue-number">${i+1}</span><span class="pzl-queue-name">${h(p.name || 'Khách')}<small>Đang chờ ghép trận</small></span></div>`).join('') || '<p class="pzl-queue-empty">Chưa có khách nào bấm BẮT ĐẦU XÉ VÉ và đang trực tuyến.</p>'}</section>`;
     const ownerRows = entries => entries.map(e => `<div class="flex justify-between py-1 text-slate-200"><span>${h(e.name)}${om.muted.has(e.id) ? ' <b style="color:#f87171">🔇 Đã khóa mõm</b>' : ''}</span><span>${statusText(e, r)} <button type="button" data-mute="${h(e.id)}" data-on="${om.muted.has(e.id) ? '' : '1'}" class="px-2 py-1 rounded font-bold ${om.muted.has(e.id) ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${om.muted.has(e.id) ? 'MỞ KHÓA' : 'KHÓA MÕM'}</button></span></div>`).join('');
-    let ownerDirectory = ownerRows(list);
+    let ownerDirectory = ownerRows(loungeGuests);
     if (ownerView === 'time') {
-      const groups = new Map(); list.forEach(e => (Array.isArray(e.time_slots) ? e.time_slots : []).forEach(slot => { if (!groups.has(slot)) groups.set(slot, []); groups.get(slot).push(e); }));
+      const groups = new Map(); attendanceList.forEach(e => (Array.isArray(e.time_slots) ? e.time_slots : []).forEach(slot => { if (!groups.has(slot)) groups.set(slot, []); groups.get(slot).push(e); }));
       const configuredSlots = roomTimeSlots(r);
-      ownerDirectory = configuredSlots.map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${(groups.get(slot)||[]).length} người)</small></h4>${ownerRows(groups.get(slot)||[]) || '<p>Chưa có người đăng ký.</p>'}</section>`).join('') + [...groups.keys()].filter(slot => !configuredSlots.includes(slot)).map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${groups.get(slot).length} người)</small></h4>${ownerRows(groups.get(slot))}</section>`).join('');
+      ownerDirectory = configuredSlots.map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${(groups.get(slot)||[]).length} người)</small></h4>${ownerRows(groups.get(slot)||[]) || '<p>Chưa có người đăng ký.</p>'}</section>`).join('') + [...groups.keys()].filter(slot => !configuredSlots.includes(slot)).map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${groups.get(slot).length} người)</small></h4>${ownerRows(groups.get(slot))}</section>`).join('')
+        + (socialGuests.length ? `<section class="pzl-time-group"><h4>🍵 Khách Trà đá · không điểm danh (${socialGuests.length})</h4>${ownerRows(socialGuests)}</section>` : '');
     }
-    box.innerHTML = RULES + (problem ? `<p class="mb-2 font-bold" style="color:#fbbf24">${h(problem)}</p>` : '') + `<p class="font-bold text-sm text-white mb-2">⏳ Sảnh chờ: ${list.length + walkIns.length}/${h(r.maxSlots)} • ${displayQueue.length} trong hàng chờ</p>` + queueMarkup + `<div class="pzl-view"><button type="button" data-owner-view="all" class="${ownerView==='all'?'on':''}">👥 Tất cả</button><button type="button" data-owner-view="time" class="${ownerView==='time'?'on':''}">🕒 Theo khung giờ</button></div>`
+    box.innerHTML = RULES + (problem ? `<p class="mb-2 font-bold" style="color:#fbbf24">${h(problem)}</p>` : '') + `<p class="font-bold text-sm text-white mb-2">⏳ Đã điểm danh: ${attendanceList.length + walkIns.length}/${h(r.maxSlots)} • ${socialGuests.length} khách Trà đá • ${displayQueue.length} trong hàng chờ</p>` + queueMarkup + `<div class="pzl-view"><button type="button" data-owner-view="all" class="${ownerView==='all'?'on':''}">👥 Tất cả</button><button type="button" data-owner-view="time" class="${ownerView==='time'?'on':''}">🕒 Theo khung giờ</button></div>`
       + ownerDirectory
       + walkIns.map(p => `<div class="flex justify-between items-center py-1 text-slate-200"><span>${h(p.name)} <span class="text-slate-500">(thêm tay)</span></span><button type="button" data-walk="${h(p.id)}" class="px-2 py-1 rounded font-bold ${p.manualReady ? 'bg-emerald-500/20 text-emerald-300' : 'pz-btn-sub'}">${p.manualReady ? '✓ Đang chờ ghép' : 'Sẵn sàng hộ'}</button></div>`).join('')
       + `<button type="button" data-log="1" class="mt-2 px-2 py-1 rounded font-bold pz-btn-sub">Lịch sử khóa mõm</button>`
@@ -379,7 +387,7 @@
   }
   function statusText(e, room) {
     const playing = state.players.some(p => p.roomId === room.id && dg(p.phone) === dg(e.phone) && busyPlayerIds().has(p.id));
-    const [t, c] = e.is_owner ? ['Chủ sân · Đang giao lưu', '#0f766e'] : !e.online ? ['Mất kết nối, đang giữ slot', '#fbbf24'] : playing ? ['Đang đánh', '#38bdf8'] : e.ready ? ['Trong hàng chờ', '#4ade80'] : ['Đã điểm danh', '#94a3b8'];
+    const [t, c] = e.is_owner ? ['Chủ sân · Đang giao lưu', '#0f766e'] : e.is_social_only ? ['Trà đá · Không cần điểm danh', '#0f766e'] : !e.online ? ['Mất kết nối, đang giữ slot', '#fbbf24'] : playing ? ['Đang đánh', '#38bdf8'] : e.ready ? ['Trong hàng chờ', '#4ade80'] : ['Đã điểm danh', '#94a3b8'];
     return `<span style="color:${c};font-weight:700">${t}</span>`;
   }
   const baseDetail = renderRoomDetail;
@@ -389,7 +397,7 @@
   window.pzLobbyUsed = function (roomId) {
     const r = getRoom(roomId); if (!r) return 0;
     const list = cache[String(r.code).toUpperCase()] || [];
-    const guestList = list.filter(e => !e.is_owner);
+    const guestList = list.filter(e => !e.is_owner && !e.is_social_only);
     const phones = new Set(guestList.map(e => dg(e.phone)));
     return guestList.length + state.players.filter(p => p.roomId === roomId && !p.left && !p.viaLobby && !phones.has(dg(p.phone))).length;
   };
@@ -443,7 +451,7 @@
         const selected = social ? [] : (Array.isArray(resumed.time_slots) ? resumed.time_slots : []);
         me = {
           court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId,
-          token: resumed.token, id: resumed.id, ready: social ? false : !!resumed.ready, timeSlots: selected, social
+          token: resumed.token, id: resumed.id, ready: social ? false : !!resumed.ready, timeSlots: selected, social, socialOnly: !!resumed.social_only
         };
         keep();
         return await enter();
@@ -458,7 +466,7 @@
         blockedSession = key; toast(REFUSED[res.status] || 'Không điểm danh được.', 'error');
         clearPersistentGuestSession(); logout(true); return;
       }
-      me = { court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId, token: res.token, id: res.id, ready: pzSocialMode() ? false : !!res.ready, timeSlots: selected, social: pzSocialMode() || !!res.social };
+      me = { court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId, token: res.token, id: res.id, ready: pzSocialMode() ? false : !!res.ready, timeSlots: selected, social: pzSocialMode() || !!res.social, socialOnly: !!res.social_only };
       keep(); await enter();
     } catch (e) { fail(e); } finally { joining = false; }
   }
@@ -1176,21 +1184,22 @@
     const list = cache[me.room] || [];
     const ownerLounge = me.isOwnerLounge === true;
     const socialMode = pzSocialOnlySession();
-    const guestCount = list.filter(e => !e.is_owner).length;
+    const guestCount = list.filter(e => !e.is_owner && !e.is_social_only).length;
+    const loungeCount = list.filter(e => !e.is_owner).length;
     $('pzlTitle').textContent = (socialMode || ownerLounge)
-      ? `🍵 Trà đá Vân Trì · Phòng ${me.room}`
+      ? `🍵 Trà đá Vân Trì · ${loungeCount} người`
       : `Phòng ${me.room} • ${guestCount}/${room?.maxSlots ?? '?'} người`;
     const start = $('pzlStart');
-    start.hidden = ownerLounge;
+    start.hidden = ownerLounge || socialMode;
     start.disabled = socialMode || ownerLounge;
     const checkinCard = $('pzlCheckinCard');
-    if (checkinCard) checkinCard.hidden = ownerLounge;
+    if (checkinCard) checkinCard.hidden = ownerLounge || socialMode;
     start.textContent = socialMode ? '🌙 SẢNH GIAO LƯU · ĐÃ DỪNG XÉ VÉ' : (me.ready ? '⏸ Tạm dừng, rời hàng chờ' : '🎾 BẮT ĐẦU XÉ VÉ');
     start.className = me.ready && !socialMode ? 'start on' : 'start';
     $('pzlHint').textContent = ownerLounge
       ? '👋 Chủ sân đang tham gia giao lưu cùng thành viên trong phòng. Tài khoản chủ sân không chiếm lượt điểm danh hoặc slot xé vé.'
       : (socialMode
-        ? '🌙 Đã qua 21:00. Trà đá Vân Trì vẫn mở để chat, voice, gọi mic/video và chơi cờ; điểm danh và ghép trận mới đã dừng.'
+        ? '🍵 Bạn đang ở Trà đá Vân Trì. Sau 21:00 không cần điểm danh, không chiếm slot xé vé và không vào hàng chờ; vẫn chat, gửi ảnh, gọi thoại/video và chơi cờ bình thường.'
         : (me.ready ? 'Bạn đang trong hàng chờ. Hệ thống sẽ tự ghép trận.' : 'Bạn đã điểm danh và có slot. Chưa bấm bắt đầu thì không bị ghép trận.'));
     const checkinState = $('pzlCheckinState');
     const checkinSlots = $('pzlCheckinSlots');
@@ -1203,13 +1212,13 @@
     if (checkinEdit) { checkinEdit.disabled = socialMode || ownerLounge; checkinEdit.hidden = ownerLounge; checkinEdit.textContent = socialMode ? 'Đã đóng sửa giờ' : 'Sửa khung giờ'; }
     const court = !ownerLounge && room && state.matches.find(m => m.roomId === room.id && [...m.teamA, ...m.teamB].some(id => dg(getPlayer(id)?.phone) === me.phone));
     if (court) $('pzlHint').textContent = `Đến lượt bạn: ra ${court.courtName}!`;
-    const memberEdit = ownerLounge ? '' : `<button type="button" data-member-edit="1">Sửa giờ của tôi</button>`;
-    if (ownerLounge) memberView = 'all';
-    const memberViewTools = ownerLounge
-      ? '<div class="pzl-view"><b>👥 THÀNH VIÊN TRONG SẢNH</b></div>'
+    const memberEdit = (ownerLounge || socialMode) ? '' : `<button type="button" data-member-edit="1">Sửa giờ của tôi</button>`;
+    if (ownerLounge || socialMode) memberView = 'all';
+    const memberViewTools = (ownerLounge || socialMode)
+      ? '<div class="pzl-view"><b>👥 THÀNH VIÊN TRÀ ĐÁ VÂN TRÌ</b></div>'
       : `<div class="pzl-view"><button type="button" data-member-view="all" class="${memberView === 'all' ? 'on' : ''}">👥 Tất cả</button><button type="button" data-member-view="time" class="${memberView === 'time' ? 'on' : ''}">🕒 Theo khung giờ</button>${memberEdit}</div>`;
     $('pzlMembers').innerHTML = memberViewTools + renderMemberRows(list, room, memberView);
-    if ($('pzlTab-list')) $('pzlTab-list').textContent = ownerLounge ? '👥 Thành viên' : '🎟️ Điểm danh';
+    if ($('pzlTab-list')) $('pzlTab-list').textContent = (ownerLounge || socialMode) ? '👥 Thành viên' : '🎟️ Điểm danh';
     renderGames();
   }
   function build() {
@@ -1521,14 +1530,16 @@
       const code = String(r.code || '').toUpperCase();
       const list = cache[code] || [];
       const guests = list.filter(e => !e.is_owner);
+      const checkedIn = guests.filter(e => !e.is_social_only);
+      const socialGuests = guests.filter(e => e.is_social_only);
       const online = guests.filter(e => e.online === true || e.online === 1 || e.online === 'true' || e.online === 't');
-      const waiting = guests.filter(e => (e.ready === true || e.ready === 1 || e.ready === 'true' || e.ready === 't') &&
+      const waiting = checkedIn.filter(e => (e.ready === true || e.ready === 1 || e.ready === 'true' || e.ready === 't') &&
         (e.online === true || e.online === 1 || e.online === 'true' || e.online === 't'));
       const queue = typeof window.PZLobbyDisplayWaitingPlayers === 'function'
         ? window.PZLobbyDisplayWaitingPlayers(code) : [];
       const matches = (state.matches || []).filter(m => String(m.roomId || '') === String(r.id));
       const loaded = ownerCacheLoaded.has(code);
-      return { r, code, list: guests, online, waiting, queue, matches, loaded };
+      return { r, code, list: checkedIn, socialGuests, loungeCount: guests.length, online, waiting, queue, matches, loaded };
     });
     const totalMembers = summaries.reduce((n, x) => n + x.list.length, 0);
     const totalOnline = summaries.reduce((n, x) => n + x.online.length, 0);
@@ -1540,7 +1551,7 @@
       const loadedNote = x.loaded ? '' : '<p class="pzol-empty">Đang đồng bộ dữ liệu sảnh từ máy chủ…</p>';
       const emptyNote = x.loaded && !x.queue.length ? '<p class="pzol-empty">Chưa có khách trong hàng chờ ghép trận.</p>' : '';
       const venue = Array.isArray(r.courts) && r.courts.length ? r.courts.join(', ') : (r.courtName || 'Chưa gán sân');
-      return `<article class="pzol-room"><div class="pzol-room-top"><div><h3>${h(r.name || 'Phòng xé vé')}</h3><span class="pzol-code">${h(x.code || 'CHƯA CÓ MÃ')}</span></div><span class="pzol-state ${r.locked ? 'locked' : ''}">${r.locked ? 'ĐANG KHÓA' : 'ĐANG MỞ'}</span></div><p style="color:#c2d1df;font-size:11px;margin-top:8px">🎾 ${h(venue)} · ${x.list.length}/${h(r.maxSlots ?? '—')} khách đã đăng ký</p><div class="pzol-metrics"><div class="pzol-metric"><b>${x.online.length}</b><span>Trực tuyến</span></div><div class="pzol-metric"><b>${x.queue.length}</b><span>Chờ ghép trận</span></div><div class="pzol-metric"><b>${x.matches.length}</b><span>Trận đang đấu</span></div></div><div class="pzol-queue"><div class="pzol-queue-title">⏳ HÀNG CHỜ GHÉP TRẬN</div>${queueRows || emptyNote || loadedNote}</div><div class="pzol-foot"><span style="color:#b8c9d8;font-size:10px">${x.loaded ? 'Đã đồng bộ trực tiếp' : 'Chưa tải dữ liệu'}</span><div class="pzol-actions"><button type="button" class="pzol-open" data-owner-hub-room="${h(r.id)}">MỞ SẢNH CHỜ</button><button type="button" class="pzol-social" data-owner-hub-social="${h(r.id)}">VÀO TRÀ ĐÁ VÂN TRÌ</button></div></div></article>`;
+      return `<article class="pzol-room"><div class="pzol-room-top"><div><h3>${h(r.name || 'Phòng xé vé')}</h3><span class="pzol-code">${h(x.code || 'CHƯA CÓ MÃ')}</span></div><span class="pzol-state ${r.locked ? 'locked' : ''}">${r.locked ? 'ĐANG KHÓA' : 'ĐANG MỞ'}</span></div><p style="color:#c2d1df;font-size:11px;margin-top:8px">🎾 ${h(venue)} · ${x.list.length}/${h(r.maxSlots ?? '—')} đã điểm danh${x.socialGuests.length ? ` · ${x.socialGuests.length} Trà đá không cần điểm danh` : ''}</p><div class="pzol-metrics"><div class="pzol-metric"><b>${x.online.length}</b><span>Online sảnh</span></div><div class="pzol-metric"><b>${x.queue.length}</b><span>Chờ ghép trận</span></div><div class="pzol-metric"><b>${x.matches.length}</b><span>Trận đang đấu</span></div></div><div class="pzol-queue"><div class="pzol-queue-title">⏳ HÀNG CHỜ GHÉP TRẬN</div>${queueRows || emptyNote || loadedNote}</div><div class="pzol-foot"><span style="color:#b8c9d8;font-size:10px">${x.loaded ? 'Đã đồng bộ trực tiếp' : 'Chưa tải dữ liệu'}</span><div class="pzol-actions"><button type="button" class="pzol-open" data-owner-hub-room="${h(r.id)}">MỞ SẢNH CHỜ</button><button type="button" class="pzol-social" data-owner-hub-social="${h(r.id)}">VÀO TRÀ ĐÁ VÂN TRÌ</button></div></div></article>`;
     }).join('');
     modal.innerHTML = `<div class="pzol-shell"><header class="pzol-head"><div><div class="pzol-title">⏳ SẢNH CHỜ – TẤT CẢ PHÒNG</div><div class="pzol-sub">Theo dõi hàng chờ và hoạt động từng phòng trên cùng một màn hình.</div></div><div style="display:flex;gap:7px;align-items:center"><button type="button" class="pzol-refresh" data-owner-hub-refresh>↻ Làm mới</button><button type="button" class="pzol-close" data-owner-hub-close>Đóng ✕</button></div></header><section class="pzol-summary"><div class="pzol-kpi"><b>${rooms.length}</b><span>Phòng xé vé</span></div><div class="pzol-kpi"><b>${totalMembers}</b><span>Đã điểm danh</span></div><div class="pzol-kpi"><b>${totalOnline}</b><span>Đang trực tuyến</span></div><div class="pzol-kpi"><b>${totalWaiting}</b><span>Đang chờ ghép trận</span></div></section><section class="pzol-grid">${cards || '<div class="pzol-empty">Chưa có phòng xé vé. Hãy tạo phòng trước khi sử dụng sảnh chờ.</div>'}</section><p class="pzol-note">Dữ liệu từng phòng được lấy từ cùng danh sách sảnh Supabase hiện tại. Chọn “Mở sảnh phòng này” để đi vào màn hình hàng chờ và điều phối chi tiết của phòng.</p></div>`;
     modal.onclick = async ev => {
