@@ -1,0 +1,12 @@
+THU TU (lam lien mot luot, luc san khong hoat dong)
+1. Supabase SQL Editor: chay database/28_owner_secrets.sql
+2. Cung SQL Editor, tu thay gia tri roi chay (KHONG gui mat khau cho ai; xoa cau lenh khoi lich su sau khi chay):
+   SELECT public.pz_owner_reset('PZ-HN01', 'email-cua-ban', 'mat-khau-moi-tu-10-ky-tu');
+3. Supabase: deploy Edge Function supabase/functions/pz-send-push/index.ts (giu nguyen Secrets va cai dat hien co)
+4. Push toan bo thu muc len GitHub / deploy Netlify, roi tai lai trang (Ctrl+F5)
+5. Kiem tra: dang nhap dung, dang nhap sai, tao phong, khung gio, chot ca
+6. Khi da on, xoa PIN cu khoi du lieu san (KHONG chay truoc buoc 4):
+   UPDATE public.peakzone_state SET data = data #- '{settings,adminPinHash}' #- '{settings,adminPin}', revision = revision + 1
+   WHERE court_code = 'PZ-HN01';
+KHONG chay SQL24. KHONG chay lai SQL21-27.
+CHUA SUA: du lieu san va so tai khoan ngan hang van doc/sua duoc bang khoa anon (buoc 2, 3).
