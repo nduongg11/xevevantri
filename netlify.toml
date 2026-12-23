@@ -3,4 +3,8 @@
 # Static HTML/CSS/JS site: no package manager, dependencies or build step,
 # so there is no build command and no Node version to pin.
 [build]
-  publish = "PEAKZONE_PUBLIC_BOARDROOMS"
+  # Overrides any Base directory saved in a Netlify project's settings. Without
+  # it, a project still pointing at a renamed or deleted folder fails to deploy.
+  base = "PEAKZONE_PUBLIC_BOARDROOMS"
+  # Relative to base.
+  publish = "."
