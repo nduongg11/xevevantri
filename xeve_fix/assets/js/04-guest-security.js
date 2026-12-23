@@ -226,14 +226,21 @@ function renderGuestHomeCard() {
     }));
     // Hàng chờ dùng danh sách lobby chung trên Supabase. Không lấy mọi VĐV
     // trong state cục bộ vì mỗi điện thoại có thể chưa nhận bản state của máy kia.
+    // Hàng chờ dùng danh sách lobby chung trên Supabase làm nguồn chính.
     const lobbyWaiting = typeof window.PZLobbyWaitingPlayers === 'function'
         ? window.PZLobbyWaitingPlayers(s.roomCode || currentRoom.code || '') : [];
-    const waitingById = new Map();
+    const waitingByKey = new Map();
+    const waitKeyOf = p => {
+        const d = digitsOf(p && p.phone);
+        return d ? ('phone:' + d) : ('id:' + String(p && p.id));
+    };
     // Người được thêm thủ công chỉ vào hàng chờ khi chủ sân đánh dấu sẵn sàng.
     athletes.filter(p => !busy.has(p.id) && !p.left && !p.viaLobby && p.manualReady === true)
-        .forEach(p => waitingById.set(String(p.id), p));
-    lobbyWaiting.forEach(p => waitingById.set(String(p.id), p));
-    const waitingPlayers = [...waitingById.values()].sort((x, y) => (x.lastFinishedAt || 0) - (y.lastFinishedAt || 0));
+        .forEach(p => waitingByKey.set(waitKeyOf(p), p));
+    // Ghi đè bằng dữ liệu lobby mới nhất từ Supabase (nếu trùng SĐT/ID)
+    lobbyWaiting.filter(p => !busy.has(p.id) && !p.left)
+        .forEach(p => waitingByKey.set(waitKeyOf(p), p));
+    const waitingPlayers = [...waitingByKey.values()].sort((x, y) => (x.lastFinishedAt || 0) - (y.lastFinishedAt || 0));
     const upcomingMatches = waitingPlayers;
 
     // Trận đã hoàn thành lấy từ nhật ký (logs kind = match)
