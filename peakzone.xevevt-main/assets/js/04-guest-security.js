@@ -569,19 +569,7 @@ ${(Array.isArray(st.courts) ? st.courts : []).map(c => `<option value="${esc(c.n
 <label class="block"><span class="block text-[11px] font-semibold text-slate-300 mb-0.5">Ghi chú</span><input id="gBookRoomNote" type="text" placeholder="VD: trình Trung Bình, đi 2 người" class="w-full px-2.5 py-1.5 text-xs rounded bg-slate-800 border border-slate-600 text-white"><span class="block text-[10px] text-slate-400 mt-0.5 leading-snug">VD: trình Trung Bình, đi 2 người</span></label>
 <button onclick="submitGuestRequest('room')" class="w-full py-1.5 text-xs font-semibold rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white">Gửi yêu cầu vào phòng</button>
 </div>
-<div class="p-3 rounded-xl bg-slate-900/70 border border-slate-700 space-y-2">
-<div class="text-sm font-bold text-lime-400">🏟️ Tạo phòng xé vé</div>
-<label class="block"><span class="block text-[11px] font-semibold text-slate-300 mb-0.5">Tên phòng</span><input id="gCrName" type="text" placeholder="VD: Phòng tối thứ 6" class="w-full px-2.5 py-1.5 text-xs rounded bg-slate-800 border border-slate-600 text-white"><span class="block text-[10px] text-slate-400 mt-0.5 leading-snug">Tên hiển thị cho mọi người. VD: Phòng tối thứ 6</span></label>
-<div class="grid grid-cols-2 gap-2">
-<label class="block"><span class="block text-[11px] font-semibold text-slate-300 mb-0.5">Sân</span><input id="gCrCourt" type="text" value="Sân 1" placeholder="Sân 1, Sân 2" class="w-full px-2.5 py-1.5 text-xs rounded bg-slate-800 border border-slate-600 text-white"><span class="block text-[10px] text-slate-400 mt-0.5 leading-snug">Cách nhau bằng dấu phẩy. VD: Sân 1, Sân 2</span></label>
-<label class="block"><span class="block text-[11px] font-semibold text-slate-300 mb-0.5">Khung giờ</span><input id="gCrTime" type="text" value="18:00 - 20:00" placeholder="18:00 - 20:00" class="w-full px-2.5 py-1.5 text-xs rounded bg-slate-800 border border-slate-600 text-white"><span class="block text-[10px] text-slate-400 mt-0.5 leading-snug">VD: 18:00 - 20:00</span></label>
-</div>
-<div class="grid grid-cols-2 gap-2">
-<label class="block"><span class="block text-[11px] font-semibold text-slate-300 mb-0.5">Số slot tối đa (người)</span><input id="gCrMax" type="number" value="12" min="2" placeholder="12" title="Số slot tối đa" class="w-full px-2.5 py-1.5 text-xs rounded bg-slate-800 border border-slate-600 text-white"><span class="block text-[10px] text-slate-400 mt-0.5 leading-snug">VD: 12</span></label>
-<label class="block"><span class="block text-[11px] font-semibold text-slate-300 mb-0.5">Giá vé (đ / người)</span><input id="gCrPrice" type="number" value="60000" step="5000" min="0" placeholder="60000" title="Giá vé (đ)" class="w-full px-2.5 py-1.5 text-xs rounded bg-slate-800 border border-slate-600 text-white"><span class="block text-[10px] text-slate-400 mt-0.5 leading-snug">VD: 60000 = 60.000đ</span></label>
-</div>
-<button onclick="guestCreateRoom()" class="w-full py-1.5 text-xs font-semibold rounded-lg bg-lime-600 hover:bg-lime-500 text-white">Tạo phòng ngay</button>
-</div>
+
 </section>` : ''}
         <section id="gSecMyReq" class="space-y-1.5">
             <div class="text-[11px] uppercase font-semibold text-slate-400">Yêu cầu của bạn</div>
