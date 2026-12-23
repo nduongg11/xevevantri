@@ -403,7 +403,11 @@
       return v;
     } catch (_) { const d = new Date(); return { hour:d.getHours(), minute:d.getMinutes() }; }
   }
-  function pzSocialMode() { return pzVietnamTime().hour >= 21; }
+  function pzSocialMode() {
+    const serverMode = typeof window.PZServerSocialMode === 'function'
+      ? window.PZServerSocialMode(me?.court || window.session?.courtCode || '') : null;
+    return typeof serverMode === 'boolean' ? serverMode : pzVietnamTime().hour >= 21;
+  }
   function pzSocialOnlySession() { return pzSocialMode(); }
   window.PZIsXeveSocialMode = pzSocialMode;
   const isMine = (m, s) => m && !!s?.sessionId && m.sessionId === s.sessionId && m.court === s.courtCode && m.room === s.roomCode && m.phone === dg(s.phone);
@@ -428,6 +432,23 @@
           const selected = pzSocialMode() ? [] : (Array.isArray(old.timeSlots) ? old.timeSlots.filter(x => allowed.includes(x)) : []);
           me = Object.assign(old, { ready: pzSocialMode() ? false : !!p.ready, timeSlots: selected, social: pzSocialMode() || !!p.social }); keep(); return await enter();
         }
+      }
+      // Khi khách đăng nhập lại, token cục bộ có thể đã bị xóa bởi thao tác
+      // đăng xuất/thoát phòng. Khôi phục lượt điểm danh theo guest session hiện
+      // có trước khi mở hộp thoại chọn khung giờ; không tạo lượt điểm danh mới.
+      const resumed = await rpc('pz_lobby_resume', { p_session_id: s.sessionId });
+      if (resumed?.status === 'ok' && resumed.token) {
+        const social = pzSocialMode() || !!resumed.social;
+        const selected = social ? [] : (Array.isArray(resumed.time_slots) ? resumed.time_slots : []);
+        me = {
+          court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId,
+          token: resumed.token, id: resumed.id, ready: false, timeSlots: selected, social
+        };
+        keep();
+        return await enter();
+      }
+      if (resumed?.status !== 'not_checked_in' && resumed?.status !== 'expired') {
+        throw new Error('Không khôi phục được lượt điểm danh (' + String(resumed?.status || 'không rõ trạng thái') + ').');
       }
       const selected = pzSocialMode() ? [] : await chooseTimeSlots(room, old?.timeSlots);
       if (!selected) return;
@@ -1512,10 +1533,10 @@
     return true;
   }
 
-  /* ---------- Nút mở sảnh chờ: luôn hiện khi đã đăng nhập ---------- */
+  /* ---------- Nút mở sảnh chờ: hiện cho cả khách và chủ sân sau đăng nhập ---------- */
   const fab = document.createElement('button');
   fab.id = 'pzlFab'; fab.type = 'button'; fab.textContent = '⏳ Sảnh chờ'; fab.hidden = true;
-  fab.style.cssText = 'position:fixed;right:12px;bottom:calc(180px + env(safe-area-inset-bottom,0px));z-index:9999;background:#65a30d;color:#fff;font-weight:700;font-size:14px;padding:12px 16px;border-radius:999px;box-shadow:0 4px 14px #0008';
+  fab.style.cssText = 'position:fixed;right:12px;bottom:calc(180px + env(safe-area-inset-bottom,0px));z-index:9999;background:#0e7490;color:#fff;font-weight:800;font-size:14px;padding:12px 16px;border-radius:999px;box-shadow:0 4px 14px #0008';
   async function openLobby() {
     if (session?.role === 'admin') return openOwnerLobbyDashboard();
     if (session?.role !== 'guest') return false;
@@ -1527,7 +1548,12 @@
   window.PZLobbyOpen = openLobby;
   fab.onclick = openLobby;
   document.body.appendChild(fab);
-  setInterval(() => { fab.hidden = session?.role !== 'admin' || !!($('pzl') && !$('pzl').hidden); }, 500);
+  setInterval(() => {
+    const role = session?.role;
+    const lobbyOpen = !!($('pzl') && !$('pzl').hidden);
+    fab.textContent = role === 'guest' ? '⏳ Vào sảnh chờ' : '⏳ Sảnh chờ';
+    fab.hidden = !['admin','guest'].includes(role) || lobbyOpen;
+  }, 500);
 
   /* ---------- Nhịp ---------- */
   let n = 0, running = false;
