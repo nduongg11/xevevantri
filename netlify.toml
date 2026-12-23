@@ -1,0 +1,6 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# Static HTML site: no framework, no dependencies to install and no build command.
+# The site lives in this folder rather than at the repository root.
+[build]
+  publish = "PEAKZONE_PUBLIC_BOARDROOMS"
