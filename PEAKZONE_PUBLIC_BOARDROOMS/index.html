@@ -2829,6 +2829,24 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
                 out.revenue += d.revenue; out.collected += d.collected; out.lost += d.lost; out.due += d.b.due; out.owed += owedBottles(p); out.players++;
                 slot.revenue += d.revenue; slot.collected += d.collected; slot.due += d.b.due; slot.players++; if (r) slot.code = r.code;
             });
+            // Orders belonging to guests who entered Trà đá Vân Trì without check-in have no player row.
+            // Count only these unlinked orders here; orders with a pid are already included by billOf().
+            const playerIds = new Set((state.players || []).map(p => String(p.id)));
+            const resetAt = Number(state.settings?.resetAt) || 0;
+            (state.settings?.orders || []).filter(o => !o.pid || !playerIds.has(String(o.pid))).forEach(o => {
+                const amount = Math.max(0, num(o.amount));
+                if (!amount) return;
+                const roomId = o.roomId || '';
+                const r = getRoom(roomId);
+                const slot = out.byRoom[roomId] = out.byRoom[roomId] || { code: r ? r.code : '', revenue: 0, collected: 0, players: 0, due: 0 };
+                if (Number(o.ts || 0) > resetAt) { out.revenue += amount; slot.revenue += amount; }
+                if (o.paid) {
+                    if (Number(o.paidAt || o.ts || 0) > resetAt) { out.collected += amount; slot.collected += amount; }
+                } else if (Number(o.ts || 0) > resetAt) {
+                    out.due += amount; slot.due += amount;
+                }
+                if (r) slot.code = r.code;
+            });
             return out;
         }
         function carryOutPlayer(p) {
@@ -3287,6 +3305,11 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
         function renderDashboard() {
             let paid = 0, unpaid = 0;
             state.players.filter(p => p.approved !== false).forEach(p => { const b = billOf(p); paid += b.paid; unpaid += b.due; });
+            const _pzPlayerIds = new Set((state.players || []).map(p => String(p.id)));
+            (state.settings?.orders || []).filter(o => !o.pid || !_pzPlayerIds.has(String(o.pid))).forEach(o => {
+                if (o.paid) paid += Math.max(0, num(o.amount));
+                else unpaid += Math.max(0, num(o.amount));
+            });
             const out = state.waterProducts.reduce((s, w) => s + w.outQty, 0);
             const stock = state.waterProducts.reduce((s, w) => s + stockOf(w), 0);
             const busyCourts = state.courts.filter(c => state.matches.some(m => m.courtName === c.name)).length;
@@ -4306,7 +4329,12 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
             const mine = state.players.filter(p => p.approved !== false && guestPhone && digitsOf(p.phone) === guestPhone);
             // Chỉ hiển thị hóa đơn gắn với đúng số điện thoại đang đăng nhập; tuyệt đối không fallback sang cả phòng.
             const list = mine;
-            const note = !mine.length ? '<p class="text-xs text-slate-500">Chưa tìm thấy hóa đơn cá nhân theo số điện thoại này. Thông tin thanh toán của người chơi khác không được hiển thị.</p>' : '';
+            const ownOrders = (state.settings?.orders || []).filter(o =>
+                (o.sessionId && String(o.sessionId) === String(session.sessionId)) ||
+                mine.some(p => String(p.id) === String(o.pid)) ||
+                (!o.sessionId && guestPhone && digitsOf(o.guestPhone) === guestPhone && String(o.roomId || '') === String(session.roomId || ''))
+            );
+            const note = !mine.length && !ownOrders.length ? '<p class="text-xs text-slate-500">Chưa tìm thấy hóa đơn cá nhân theo số điện thoại này. Thông tin thanh toán của người chơi khác không được hiển thị.</p>' : '';
             const playerCards = list.map(p => {
                 const b = billOf(p);
                 const pay = b.due > 0 ? `<button onclick="openQrModal('${esc(p.id)}')" class="pz-btn-lime px-3 py-1.5 rounded-lg text-xs">Thanh toán QR</button>` : '<span class="text-emerald-400 text-xs font-bold">✅ Đã thu đủ</span>';
@@ -4323,7 +4351,12 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
                 const due = Math.max(0, total - num(m.paidAmount));
                 return `<div class="p-4 rounded-xl bg-[#142238] border border-[#40516a] flex justify-between items-center gap-3"><div><p class="font-bold text-white">Gói thành viên • ${esc(m.planName || 'Thành viên')}</p><p class="text-xs text-slate-400">${esc(m.startDate || '')} – ${esc(m.endDate || '')}</p><p class="text-xs text-[#2dd4bf] font-mono">Còn phải nộp: ${fmtMoney(due)}</p><p class="text-[10px] ${due > 0 ? 'text-amber-300' : 'text-emerald-400'}">${due > 0 ? 'Chưa thanh toán đủ' : 'Đã thanh toán'} • Đã thu ${fmtMoney(m.paidAmount)}</p></div>${due > 0 ? `<button onclick="openMembershipQrModal('${esc(m.id)}')" class="pz-btn-lime px-3 py-1.5 rounded-lg text-xs">Thanh toán QR</button>` : '<span class="text-emerald-400 text-xs font-bold">✅ Đã thu đủ</span>'}</div>`;
             }).join('');
-            const cards = playerCards + bookingCards;
+            const orderCards = ownOrders.length ? `<section class="space-y-2 mt-3"><h4 class="text-xs font-bold text-cyan-300">🥤 ĐƠN GỌI ĐỒ CỦA BẠN</h4>${ownOrders.slice().sort((a,b)=>Number(b.ts||0)-Number(a.ts||0)).map(o => {
+                const linked = !!(o.pid && state.players.some(p => String(p.id) === String(o.pid)));
+                const paidLabel = o.paid ? 'Đã thanh toán' : linked ? 'Đã cộng vào công nợ hồ sơ xé vé' : 'Còn phải nộp';
+                return `<div class="p-3 rounded-xl bg-[#142238] border border-[#40516a]"><div class="flex items-center justify-between gap-2"><b class="text-white text-sm">${esc(o.name)} × ${Math.max(1, num(o.qty))}</b><b class="text-white">${fmtMoney(o.amount)}</b></div><p class="text-[10px] ${o.paid ? 'text-emerald-400' : 'text-amber-300'} mt-1">${paidLabel} · ${esc(o.ts ? new Date(o.ts).toLocaleString('vi-VN') : '')}</p>${o.note ? `<p class="text-[10px] text-slate-400 mt-1">Ghi chú: ${esc(o.note)}</p>` : ''}</div>`;
+            }).join('')}</section>` : '';
+            const cards = playerCards + bookingCards + orderCards;
             const personalHeading = `<p class="text-xs text-slate-500">Khách: <b class="text-slate-800">${esc(session.name || mine[0]?.name || 'Khách')}</b></p>`;
             const paymentTarget = document.getElementById('pzGuestPaymentResult') || document.getElementById('guestBillResult');
             if (paymentTarget) paymentTarget.innerHTML = personalHeading + note + (cards || '<p class="text-xs text-slate-500">Chưa có khoản cần thanh toán của bạn.</p>') + `<div class="mt-4 pt-3 border-t border-[#40516a]"><button onclick="finishMyXeveSession()" class="w-full py-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 font-bold text-sm hover:bg-rose-500/20">🚪 Thoát phòng</button><p class="text-[10px] text-slate-500 mt-1 text-center">Chỉ kết thúc phiên của bạn; người chơi khác vẫn tiếp tục.</p></div>`;
@@ -8788,7 +8821,7 @@ ${currentRoom.id ? `<p class="text-[11px] text-cyan-200 mt-1.5">🎟️ Vé <b>$
                 </button>
             </div>
             <div class="pz-guest-main-actions-grid" aria-label="Tiện ích người chơi">
-                <button type="button" onclick="window.pzOpenGuestOrder && window.pzOpenGuestOrder()" class="pz-guest-action-btn pz-guest-action-order" aria-label="Gọi đồ uống và vật phẩm">
+                <button type="button" id="pzGuestOrderAction" onclick="window.pzOpenGuestOrder && window.pzOpenGuestOrder()" class="pz-guest-action-btn pz-guest-action-order" aria-label="Gọi đồ uống và vật phẩm">
                     <span class="pz-guest-action-icon" aria-hidden="true">🥤</span>
                     <span class="pz-guest-action-copy"><b>GỌI ĐỒ</b><small>Chọn món và gửi đơn</small></span>
                 </button>
@@ -11184,7 +11217,7 @@ const stock=(name,d)=>{const w=state.waterProducts.find(w=>w.name===name);if(w)w
 window.vtDel=function(k,id,forgive){if(guardAdmin())return;const r=rows().find(x=>x.k===k&&x.id===id);if(!r)return;
  if(!confirm((forgive?'Xóa hẳn (khách không còn nợ)':'Xóa và ghi nợ lại')+': '+r.who+' '+fmtMoney(r.amt)+'?'))return;
  if(k==='o'){const o=orders().find(x=>x.id===id),p=getPlayer(o.pid);if(o.paid)lower(p,o.paidAt||o.ts,o.amount);
-  if(o.paid&&!forgive)o.paid=false;else{stock(o.name,-o.qty);S().orders=orders().filter(x=>x!==o);}}
+  if(o.paid&&!forgive)o.paid=false;else{if(!o.custom)stock(o.name,-o.qty);S().orders=orders().filter(x=>x!==o);}}
  else if(k==='q'){const p=getPlayer(id);p.onlinePaidAmt=N(p.onlinePaidAmt)-r.amt;if(forgive){p.ticketFree=p.ticketPaid=true;p.ticketPaidAmt=0;p.lostPaid=p.lost;}}
  else{const x=state.paymentHistory.find(x=>x.id===id);if(!x)return;
   const linkedPlayers=state.players.filter(p=>String(p.id)===String(x.playerId||''));
@@ -11204,7 +11237,7 @@ window.vtDel=function(k,id,forgive){if(guardAdmin())return;const r=rows().find(x
 window.vtEdit=function(id){if(guardAdmin())return;const o=orders().find(x=>x.id===id);
  const name=prompt('Tên món',o.name);if(name===null)return;const q=prompt('Số lượng',o.qty);if(q===null)return;const a=prompt('Số tiền (đ)',o.amount);if(a===null)return;
  const amt=N(D(a)),qty=N(q)||1;if(o.paid){lower(getPlayer(o.pid),o.paidAt||o.ts,o.amount-amt);}
- stock(o.name,-o.qty);stock(name,qty);Object.assign(o,{name,qty,amount:amt});saveState();renderAll();draw();};
+ if(!o.custom){stock(o.name,-o.qty);stock(name,qty);}Object.assign(o,{name,qty,amount:amt});saveState();renderAll();draw();};
 window.vtPay=function(id){if(guardAdmin())return;const o=orders().find(x=>x.id===id);if(!o||o.paid)return;o.paid=true;o.paidAt=Date.now();o.paidMethod='cash';saveState();renderAll();draw();toast('Đã thu tiền đơn gọi đồ và ghi nhận vào ca hiện tại.','success');};
 window.vtReset=function(){if(guardAdmin())return;const v=document.getElementById('vtShift').value;
  if(!confirm('Reset doanh thu? File CSV sao lưu sẽ được tải trước. Không thể hoàn tác.'))return;
@@ -11224,37 +11257,64 @@ const items=()=>state.waterProducts.filter(w=>!(S().hidden||{})[w.id]);
 const price=w=>N((S().itemPrices||{})[w.id]??S().waterPrice);
 // Khách tự chọn món trong danh mục chủ sân đã cấu hình; đơn được đồng bộ vào orders,
 // sau khi Supabase xác nhận lưu thì pzNotifyOrderPersisted sẽ báo thiết bị chủ sân.
+function pzSocialFreeTime(){
+ try{return new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()) >= '21:00';}
+ catch(_){const d=new Date(Date.now()+7*60*60*1000);return d.getUTCHours()>=21;}
+}
+function pzUpdateGuestOrderLock(){
+ const b=document.getElementById('pzGuestOrderAction');if(!b)return;
+ const locked=pzSocialFreeTime();
+ b.disabled=locked;b.setAttribute('aria-disabled',locked?'true':'false');
+ b.title=locked?'Trà đá Vân Trì sau 21:00: gọi đồ đã khóa':'Gọi đồ';
+ b.style.opacity=locked?'.48':'';b.style.cursor=locked?'not-allowed':'';
+ b.querySelector('.pz-guest-action-copy small')?.replaceChildren(document.createTextNode(locked?'Đã khóa sau 21:00':'Chọn món và gửi đơn'));
+}
 window.pzOpenGuestOrder=function(){
+ pzUpdateGuestOrderLock();
+ if(pzSocialFreeTime())return toast('Sau 21:00 tại Trà đá Vân Trì không nhận gọi đồ.','info');
  if(!isG())return toast('Chỉ khách đang đăng nhập mới có thể gọi đồ.','error');
  const products=items().filter(w=>w&&w.id&&String(w.name||'').trim());
- if(!products.length)return toast('Hiện chưa có món nào được chủ sân mở bán.','info');
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const old=document.getElementById('pzGuestOrderModal');old?.remove();
  const modal=document.createElement('div');modal.id='pzGuestOrderModal';
  modal.style.cssText='position:fixed;inset:0;z-index:10080;background:rgba(2,8,18,.82);display:flex;align-items:center;justify-content:center;padding:14px';
- const list=products.map(w=>`<label style="display:grid;grid-template-columns:minmax(0,1fr) 76px;gap:10px;align-items:center;padding:11px 12px;border:1px solid #54728d;border-radius:12px;background:#172d43;margin:7px 0"><span style="min-width:0"><b style="display:block;color:#fff;font-size:14px">${esc(w.name)}</b><small style="color:#d6e7f5">${fmtMoney(price(w))} / món</small></span><input type="number" min="0" max="30" step="1" value="0" inputmode="numeric" data-pz-order-qty="${esc(w.id)}" aria-label="Số lượng ${esc(w.name)}" style="width:76px;background:#0b1d30;color:#fff;border:1px solid #6b8daa;border-radius:9px;padding:9px;text-align:center;font-weight:800"></label>`).join('');
- modal.innerHTML=`<div style="width:min(100%,460px);max-height:88vh;overflow:auto;background:#10263a;border:1px solid #6686a3;border-radius:18px;padding:16px;color:#fff;box-shadow:0 24px 70px #0009"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h3 style="font-size:19px;font-weight:900">🥤 Gọi đồ</h3><button type="button" data-pz-order-close style="background:#294967;color:#fff;border:1px solid #6b8daa;border-radius:9px;padding:6px 11px">Đóng</button></div><p style="font-size:12px;color:#d6e7f5;margin:7px 0 12px">Chọn số lượng từng món rồi gửi đơn cho chủ sân.</p><div>${list}</div><label style="display:block;margin-top:10px;font-size:12px;color:#d6e7f5">Ghi chú (không bắt buộc)<textarea data-pz-order-note rows="2" maxlength="180" placeholder="Ví dụ: ít đá, không đường..." style="display:block;width:100%;margin-top:5px;background:#0b1d30;color:#fff;border:1px solid #54728d;border-radius:10px;padding:10px"></textarea></label><div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #45627c"><span style="color:#d6e7f5;font-size:12px">Tổng tạm tính</span><b data-pz-order-total style="font-size:18px;color:#fff">0đ</b></div><button type="button" data-pz-order-submit style="width:100%;margin-top:12px;padding:13px;border-radius:11px;background:#3e7196;color:#fff;border:1px solid #8db4d4;font-weight:900">GỬI ĐƠN GỌI ĐỒ</button><p style="font-size:10px;color:#bfd3e5;margin-top:8px">Đơn được gửi đến chủ sân; thanh toán được ghi nhận riêng khi chủ sân xác nhận.</p></div>`;
+ const list=products.length?products.map(w=>`<label style="display:grid;grid-template-columns:minmax(0,1fr) 76px;gap:10px;align-items:center;padding:11px 12px;border:1px solid #54728d;border-radius:12px;background:#172d43;margin:7px 0"><span style="min-width:0"><b style="display:block;color:#fff;font-size:14px">${esc(w.name)}</b><small style="color:#d6e7f5">${fmtMoney(price(w))} / món</small></span><input type="number" min="0" max="30" step="1" value="0" inputmode="numeric" data-pz-order-qty="${esc(w.id)}" aria-label="Số lượng ${esc(w.name)}" style="width:76px;background:#0b1d30;color:#fff;border:1px solid #6b8daa;border-radius:9px;padding:9px;text-align:center;font-weight:800"></label>`).join(''):'<p style="padding:12px;border:1px dashed #54728d;border-radius:12px;color:#d6e7f5">Chưa có món trong danh mục. Bạn vẫn có thể dùng mục “Món khác”.</p>';
+ modal.innerHTML=`<div style="width:min(100%,480px);max-height:90vh;overflow:auto;background:#10263a;border:1px solid #6686a3;border-radius:18px;padding:16px;color:#fff;box-shadow:0 24px 70px #0009"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h3 style="font-size:19px;font-weight:900">🥤 Gọi đồ</h3><button type="button" data-pz-order-close style="background:#294967;color:#fff;border:1px solid #6b8daa;border-radius:9px;padding:6px 11px">Đóng</button></div><p style="font-size:12px;color:#d6e7f5;margin:7px 0 12px">Chọn món có sẵn hoặc tự nhập tên và giá món khác.</p><div>${list}</div><section style="margin-top:14px;padding:12px;border:1px solid #6b8daa;border-radius:13px;background:#172d43"><b style="display:block;font-size:14px;color:#fff;margin-bottom:9px">＋ Món khác</b><label style="display:block;font-size:12px;color:#d6e7f5">Tên món<input data-pz-order-custom-name maxlength="80" type="text" placeholder="Nhập tên món" style="display:block;width:100%;margin-top:5px;background:#0b1d30;color:#fff;border:1px solid #54728d;border-radius:9px;padding:10px"></label><div style="display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:9px;margin-top:9px"><label style="font-size:12px;color:#d6e7f5">Giá (đ)<input data-pz-order-custom-price type="number" min="1" step="1" inputmode="numeric" placeholder="VD: 25000" style="display:block;width:100%;margin-top:5px;background:#0b1d30;color:#fff;border:1px solid #54728d;border-radius:9px;padding:10px"></label><label style="font-size:12px;color:#d6e7f5">Số lượng<input data-pz-order-custom-qty type="number" min="1" max="30" step="1" value="1" inputmode="numeric" style="display:block;width:100%;margin-top:5px;background:#0b1d30;color:#fff;border:1px solid #54728d;border-radius:9px;padding:10px"></label></div></section><label style="display:block;margin-top:10px;font-size:12px;color:#d6e7f5">Ghi chú (không bắt buộc)<textarea data-pz-order-note rows="2" maxlength="180" placeholder="Ví dụ: ít đá, không đường..." style="display:block;width:100%;margin-top:5px;background:#0b1d30;color:#fff;border:1px solid #54728d;border-radius:10px;padding:10px"></textarea></label><div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #45627c"><span style="color:#d6e7f5;font-size:12px">Tổng đơn</span><b data-pz-order-total style="font-size:18px;color:#fff">0đ</b></div><button type="button" data-pz-order-submit style="width:100%;margin-top:12px;padding:13px;border-radius:11px;background:#3e7196;color:#fff;border:1px solid #8db4d4;font-weight:900">GỬI ĐƠN & GHI CÔNG NỢ</button><p style="font-size:10px;color:#bfd3e5;margin-top:8px">Tổng đơn được cộng vào công nợ ngay khi gửi. Đơn chưa thanh toán sẽ hiển thị trong sổ gọi đồ của chủ sân.</p></div>`;
  document.body.appendChild(modal);
  const totalEl=modal.querySelector('[data-pz-order-total]');
- const calculate=()=>{let total=0;modal.querySelectorAll('[data-pz-order-qty]').forEach(input=>{const w=products.find(x=>String(x.id)===input.dataset.pzOrderQty);const qty=Math.max(0,Math.min(30,Math.floor(Number(input.value)||0)));if(w)total+=price(w)*qty;});if(totalEl)totalEl.textContent=fmtMoney(total);return total;};
- modal.addEventListener('input',e=>{if(e.target.matches('[data-pz-order-qty]'))calculate();});
+ const calculate=()=>{let total=0;modal.querySelectorAll('[data-pz-order-qty]').forEach(input=>{const w=products.find(x=>String(x.id)===input.dataset.pzOrderQty);const qty=Math.max(0,Math.min(30,Math.floor(Number(input.value)||0)));if(w)total+=price(w)*qty;});const cn=String(modal.querySelector('[data-pz-order-custom-name]')?.value||'').trim();const cp=Number(modal.querySelector('[data-pz-order-custom-price]')?.value);const cq=Math.max(0,Math.min(30,Math.floor(Number(modal.querySelector('[data-pz-order-custom-qty]')?.value)||0)));if(cn&&Number.isSafeInteger(cp)&&cp>0&&cq>0)total+=cp*cq;if(totalEl)totalEl.textContent=fmtMoney(total);return total;};
+ modal.addEventListener('input',e=>{if(e.target.matches('[data-pz-order-qty],[data-pz-order-custom-name],[data-pz-order-custom-price],[data-pz-order-custom-qty]'))calculate();});
  modal.addEventListener('click',e=>{
   if(e.target===modal||e.target.closest('[data-pz-order-close]')){modal.remove();return;}
   const send=e.target.closest('[data-pz-order-submit]');if(!send)return;
-  const selected=[];modal.querySelectorAll('[data-pz-order-qty]').forEach(input=>{const w=products.find(x=>String(x.id)===input.dataset.pzOrderQty);const qty=Math.max(0,Math.min(30,Math.floor(Number(input.value)||0)));if(w&&qty>0)selected.push({item:w,qty,unit:price(w)});});
-  if(!selected.length)return toast('Bạn chưa chọn món nào.','info');
-  if(selected.some(x=>x.unit<=0))return toast('Có món chưa được chủ sân thiết lập giá. Vui lòng chọn món khác.','error');
+  const selected=[];modal.querySelectorAll('[data-pz-order-qty]').forEach(input=>{const w=products.find(x=>String(x.id)===input.dataset.pzOrderQty);const qty=Math.max(0,Math.min(30,Math.floor(Number(input.value)||0)));if(w&&qty>0)selected.push({item:w,qty,unit:price(w),custom:false});});
+  const customName=String(modal.querySelector('[data-pz-order-custom-name]')?.value||'').trim();
+  const customPriceText=String(modal.querySelector('[data-pz-order-custom-price]')?.value||'').trim();
+  const customQty=Math.floor(Number(modal.querySelector('[data-pz-order-custom-qty]')?.value)||0);
+  if(customName||customPriceText){
+   const customPrice=Number(customPriceText);
+   if(!customName)return toast('Bạn cần nhập tên món khác.','error');
+   if(!/^\d+$/.test(customPriceText)||!Number.isSafeInteger(customPrice)||customPrice<=0)return toast('Giá món khác phải là số nguyên lớn hơn 0.','error');
+   if(!Number.isInteger(customQty)||customQty<1||customQty>30)return toast('Số lượng món khác phải từ 1 đến 30.','error');
+   selected.push({item:{id:null,name:customName},qty:customQty,unit:customPrice,custom:true});
+  }
+  if(!selected.length)return toast('Bạn chưa chọn món hoặc nhập món khác.','info');
+  if(selected.some(x=>!x.custom&&x.unit<=0))return toast('Có món chưa được chủ sân thiết lập giá. Vui lòng chọn món khác.','error');
+  if(!session?.sessionId)return toast('Không xác định được phiên khách để ghi công nợ. Hãy tải lại trang rồi thử lại.','error');
   const player=me();const groupId=uid('og');const ts=Date.now();const note=String(modal.querySelector('[data-pz-order-note]')?.value||'').trim();
+  const room=player?.roomId||session.roomId||(state.rooms||[]).find(r=>String(r.code||'').toUpperCase()===String(session.roomCode||'').toUpperCase())?.id||null;
   send.disabled=true;send.textContent='ĐANG GỬI ĐƠN...';
   selected.forEach(x=>{
-   const order={id:uid('o'),groupId,pid:player?.id||null,sessionId:session.sessionId||null,who:player?.name||session.name||'Khách',roomId:session.roomId||null,name:String(x.item.name),qty:x.qty,unitPrice:x.unit,amount:x.unit*x.qty,paid:false,ts,note,status:'new'};
-   orders().push(order);stock(x.item.name,x.qty);
+   const order={id:uid('o'),groupId,pid:player?.id||null,sessionId:session.sessionId,guestPhone:D(session.phone),guestName:player?.name||session.name||'Khách',who:player?.name||session.name||'Khách',roomId:room,name:String(x.item.name).trim(),qty:x.qty,unitPrice:x.unit,amount:x.unit*x.qty,paid:false,ts,note,status:'new',custom:!!x.custom};
+   orders().push(order);if(!x.custom)stock(x.item.name,x.qty);
   });
   saveState();renderAll();draw();modal.remove();
-  toast('Đã gửi '+selected.length+' món cho chủ sân.','success');
+  toast('Đã gửi đơn. Tổng tiền đã được cộng vào công nợ của bạn.','success');
  });
  calculate();
 };
+setInterval(pzUpdateGuestOrderLock,15000);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',pzUpdateGuestOrderLock,{once:true});else pzUpdateGuestOrderLock();
 window.vtItem=function(id){if(guardAdmin())return;let w=state.waterProducts.find(w=>w.id===id);
  if(!w){const n=prompt('Tên món mới');if(!n)return;w={id:uid('w'),name:n,opening:0,inQty:0,outQty:0,adjQty:0};state.waterProducts.push(w);}
  const v=prompt('Giá '+w.name+' (đ). Gõ "xóa" để bỏ món',price(w));if(v===null)return;
