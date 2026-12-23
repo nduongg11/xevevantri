@@ -53,17 +53,14 @@ function syncLobbyPlayers(state: any, room: any, members: any[]) {
   const busy = new Set((state.matches || []).flatMap((m: any) => [...(m.teamA || []), ...(m.teamB || [])]));
   for (const e of members) {
     const phone = digits(e.phone);
-    if (!phone) continue;
+    if (!phone || !e.ready || room?.kicked?.[phone]) continue;
     let p = state.players.find((x: any) => x.roomId === room.id && digits(x.phone) === phone);
-    const queueReady = !!(e.ready && e.online && !room?.kicked?.[phone]);
-    if (p?.viaLobby && p.queueReady !== queueReady) { p.queueReady = queueReady; changed = true; }
-    if (!e.ready || room?.kicked?.[phone]) continue;
     if (!p) {
       const old = state.players.find((x: any) => digits(x.phone) === phone) || {};
       p = {
         id: `p_lb_${room.id}_${phone}`, roomId: room.id, name: e.display_name || 'Khách', phone,
         level: old.level || 'Trung Bình', group: old.group || '', gender: old.gender || 'U',
-        ticketStartedAt: Date.now(), queueReady: queueReady, won: 0, lost: 0, redeemed: 0, playedCount: 0,
+        ticketStartedAt: Date.now(), won: 0, lost: 0, redeemed: 0, playedCount: 0,
         approved: true, ticketPaid: false, ticketPaidAmt: 0, lostPaid: 0, waterPaidAmt: 0,
         redeemHistory: [], lastFinishedAt: 0, viaLobby: true,
       };
@@ -74,7 +71,6 @@ function syncLobbyPlayers(state: any, room: any, members: any[]) {
     } else if (!p.viaLobby || p.left) {
       p.viaLobby = true; p.left = false; delete p.manualReady; changed = true;
     }
-    if (p.queueReady !== queueReady) { p.queueReady = queueReady; changed = true; }
   }
   const here = new Set(members.map((e: any) => digits(e.phone)));
   for (const p of state.players) {

@@ -99,8 +99,28 @@
     const mine = cache[String(code).toUpperCase()].find(e => e.id === me?.id);
     if (mine && Array.isArray(mine.time_slots)) { me.timeSlots = mine.time_slots; keep(); }
     problem = ''; warned = false;
+    // Trang khách phải lấy hàng chờ từ cùng danh sách lobby trên Supabase,
+    // không phụ thuộc state.players cục bộ của từng điện thoại.
+    if (session?.role === 'guest' && String(session.roomCode || '').toUpperCase() === String(code).toUpperCase()) {
+      try { if (typeof window.renderGuestHomeCard === 'function') window.renderGuestHomeCard(); } catch (e) { console.warn('[PeakZone lobby] refresh guest queue view', e); }
+    }
     return rows || [];
   }
+  window.PZLobbyWaitingPlayers = function (roomCode) {
+    const code = String(roomCode || '').toUpperCase();
+    const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === code);
+    if (!room) return [];
+    const busy = typeof busyPlayerIds === 'function' ? busyPlayerIds() : new Set();
+    return (cache[code] || []).filter(e => e.ready && e.online && dg(e.phone) && !(room.kicked && room.kicked[dg(e.phone)]))
+      .map(e => {
+        const phone = dg(e.phone);
+        const existing = (state.players || []).find(p => p.roomId === room.id && dg(p.phone) === phone && !p.left);
+        return existing ? Object.assign({}, existing, { name: e.name || existing.name, phone }) : {
+          id: 'p_lb_' + room.id + '_' + phone, roomId: room.id, name: e.name || 'Khách', phone,
+          approved: true, viaLobby: true, left: false, playedCount: 0, lastFinishedAt: 0
+        };
+      }).filter(p => !busy.has(p.id));
+  };
   const entryOf = p => {
     const r = getRoom(p.roomId);
     return r && dg(p.phone) ? (cache[String(r.code).toUpperCase()] || []).find(e => dg(e.phone) === dg(p.phone)) : null;
@@ -346,15 +366,15 @@
     const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === me.room);
     if (!room) return;
     let p = state.players.find(x => x.roomId === room.id && dg(x.phone) === me.phone);
-    if (!p) state.players.push({ id: 'p_lb_' + room.id + '_' + me.phone, roomId: room.id, name: session.name || 'Khách ' + me.phone.slice(-4), phone: me.phone, level: 'Trung Bình', group: '', gender: 'U', ticketStartedAt: Date.now(), queueReady: true,
+    if (!p) state.players.push({ id: 'p_lb_' + room.id + '_' + me.phone, roomId: room.id, name: session.name || 'Khách ' + me.phone.slice(-4), phone: me.phone, level: 'Trung Bình', group: '', gender: 'U', ticketStartedAt: Date.now(),
       won: 0, lost: 0, redeemed: 0, playedCount: 0, approved: true, ticketPaid: false, ticketPaidAmt: 0, lostPaid: 0, waterPaidAmt: 0, redeemHistory: [], lastFinishedAt: 0, viaLobby: true });
-    else { p.left = false; p.viaLobby = true; p.queueReady = true; if (!p.ticketStartedAt) p.ticketStartedAt = Date.now(); }
+    else { p.left = false; p.viaLobby = true; if (!p.ticketStartedAt) p.ticketStartedAt = Date.now(); }
     saveState(); renderAll();
   }
   async function setReady(on) {
     try {
       const r = await rpc('pz_lobby_ready', { p_token: me.token, p_ready: on });
-      if (r.status === 'ok') { me.ready = on; keep(); if (on) ensurePlayer(); else { const room = (state.rooms || []).find(x => String(x.code || '').toUpperCase() === me.room); const p = room && state.players.find(x => x.roomId === room.id && dg(x.phone) === me.phone && x.viaLobby); if (p) { p.queueReady = false; saveState(); renderAll(); } } await refresh(); } else await guestTick();
+      if (r.status === 'ok') { me.ready = on; keep(); if (on) ensurePlayer(); await refresh(); } else await guestTick();
     } catch (e) { fail(e); }
   }
   async function leave() {
