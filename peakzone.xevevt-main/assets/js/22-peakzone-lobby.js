@@ -183,8 +183,13 @@
         const p = await rpc('pz_lobby_ping', { p_token: old.token });
         if (p.status === 'ok') { me = Object.assign(old, { ready: p.ready }); return await enter(); }
       }
-      const res = await rpc('pz_lobby_join', { p_court: s.courtCode, p_room: s.roomCode, p_phone: dg(s.phone), p_name: s.name || '' });
-      if (res.status !== 'ok') {
+const res = await rpc('pz_lobby_join', {
+  p_court: s.courtCode,
+  p_room: s.roomCode,
+  p_phone: dg(s.phone),
+  p_name: s.name || '',
+  p_session_id: s.sessionId
+});      if (res.status !== 'ok') {
         blockedSession = key; toast(REFUSED[res.status] || 'Không điểm danh được.', 'error');
         clearPersistentGuestSession(); logout(true); return;
       }
