@@ -277,7 +277,7 @@
     if (res.status === 'muted') { toast('Bạn đang bị KHÓA MÕM, không gửi được tin nhắn.', 'error'); await pull(); }
     return res.status === 'ok';
   }
-  const signal = payload => (me ? post('rtc', Object.assign({ from: me.id, name: myName() }, payload)).catch(fail) : Promise.resolve());
+  const signal = payload => (me ? post('rtc', payload).catch(fail) : Promise.resolve());
   async function pull() {
     if (!me || pulling || noServer) return;
     pulling = true;
@@ -464,42 +464,109 @@
     el.querySelector('video').muted = id === 'me'; el.media = media; el.label = name;
     paint(el);
   }
+
   function makePeer(id, name) {
-    closePeer(id);
-    const pc = new RTCPeerConnection({ iceServers: ICE }), peer = { pc, ice: [] };
-    pc.onicecandidate = e => e.candidate && signal({ type: 'ice', to: id, data: e.candidate.toJSON() });
+    // Reuse peer đang tồn tại để không làm mất signaling state / ICE queue.
+    const current = peers.get(id);
+    if (current && current.pc.signalingState !== 'closed') return current;
+
+    const pc = new RTCPeerConnection({ iceServers: ICE });
+    const peer = { pc, ice: [], offerSent: false };
+
+    pc.onicecandidate = e => {
+      if (e.candidate) {
+        signal({ type: 'ice', to: id, data: e.candidate.toJSON() });
+      }
+    };
     pc.ontrack = e => tile(id, name, e.streams[0] || new MediaStream([e.track]));
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { toast(`Không nối được cuộc gọi với ${name}.`, 'error'); closePeer(id); } };
-    peers.set(id, peer); return peer;
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') {
+        toast(`Không nối được cuộc gọi với ${name}.`, 'error');
+        closePeer(id);
+      }
+    };
+
+    peers.set(id, peer);
+    return peer;
   }
+
   async function onRtc(m) {
-    if (!me || !stream || (m.to && m.to !== me.id)) return;
+    if (!me || !m || !m.from) return;
+
     const id = String(m.from).replace(/[^\w-]/g, '');
+    if (!id || id === me.id) return; // Bỏ tín hiệu do chính mình gửi.
+    if (m.to && m.to !== me.id) return;
+
     if (m.type === 'bye') return closePeer(id);
+    if (!stream) return;
+
+    let peer = peers.get(id);
+
     if (m.type === 'hello') {
-      const { pc } = makePeer(id, m.name);
-      stream.getTracks().forEach(t => pc.addTrack(t, stream));
-      ['audio', 'video'].forEach(kind => { if (!stream.getTracks().some(t => t.kind === kind)) pc.addTransceiver(kind, { direction: 'recvonly' }); });
+      // Chỉ máy có ID nhỏ hơn chủ động tạo offer.
+      if (me.id > id) return;
+
+      peer = peer || makePeer(id, m.name);
+      if (peer.offerSent) return;
+
+      const pc = peer.pc;
+      stream.getTracks().forEach(t => {
+        if (!pc.getSenders().some(sender => sender.track?.kind === t.kind)) {
+          pc.addTrack(t, stream);
+        }
+      });
+      ['audio', 'video'].forEach(kind => {
+        if (!stream.getTracks().some(t => t.kind === kind) &&
+            !pc.getTransceivers().some(t => t.receiver.track.kind === kind)) {
+          pc.addTransceiver(kind, { direction: 'recvonly' });
+        }
+      });
+
+      peer.offerSent = true;
       await pc.setLocalDescription(await pc.createOffer());
       return signal({ type: 'offer', to: id, data: pc.localDescription.toJSON() });
     }
-    let peer = peers.get(id);
+
     if (m.type === 'offer') {
-      if (peer?.pc.signalingState === 'have-local-offer' && me.id < id) return;   // hai bên cùng gọi: giữ một chiều
-      const early = peer && !peer.pc.remoteDescription ? peer.ice : [];
-      peer = makePeer(id, m.name); peer.ice.push(...early);
+      // Máy ID nhỏ hơn giữ vai trò offerer; máy ID lớn hơn trả lời.
+      if (me.id < id) return;
+
+      peer = peer || makePeer(id, m.name);
       const pc = peer.pc;
+      if (pc.signalingState !== 'stable') return;
+
       await pc.setRemoteDescription(m.data);
-      stream.getTracks().forEach(t => pc.addTrack(t, stream));
+      stream.getTracks().forEach(t => {
+        if (!pc.getSenders().some(sender => sender.track?.kind === t.kind)) {
+          pc.addTrack(t, stream);
+        }
+      });
+      ['audio', 'video'].forEach(kind => {
+        if (!stream.getTracks().some(t => t.kind === kind) &&
+            !pc.getTransceivers().some(t => t.receiver.track.kind === kind)) {
+          pc.addTransceiver(kind, { direction: 'recvonly' });
+        }
+      });
+
       await pc.setLocalDescription(await pc.createAnswer());
       await signal({ type: 'answer', to: id, data: pc.localDescription.toJSON() });
-    } else if (m.type === 'answer' && peer) await peer.pc.setRemoteDescription(m.data);
-    else if (m.type === 'ice') {
-      if (!peer) peer = makePeer(id, m.name);
-      if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(m.data); else peer.ice.push(m.data);
+    } else if (m.type === 'answer' && peer) {
+      if (peer.pc.signalingState === 'have-local-offer') {
+        await peer.pc.setRemoteDescription(m.data);
+      }
+    } else if (m.type === 'ice') {
+      peer = peer || makePeer(id, m.name);
+      if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(m.data);
+      else peer.ice.push(m.data);
       return;
     }
-    if (peer?.pc.remoteDescription) for (const c of peer.ice.splice(0)) await peer.pc.addIceCandidate(c);
+
+    // Áp dụng ICE đã đến trước offer/answer sau khi có remote description.
+    if (peer?.pc.remoteDescription) {
+      for (const candidate of peer.ice.splice(0)) {
+        await peer.pc.addIceCandidate(candidate);
+      }
+    }
   }
   function renderCall() {
     const bar = $('pzlCallBar'); if (!bar) return;
