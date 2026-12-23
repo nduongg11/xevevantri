@@ -107,20 +107,54 @@
     return rows || [];
   }
   window.PZLobbyWaitingPlayers = function (roomCode) {
-    const code = String(roomCode || '').toUpperCase();
-    const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === code);
-    if (!room) return [];
-    const busy = typeof busyPlayerIds === 'function' ? busyPlayerIds() : new Set();
-    return (cache[code] || []).filter(e => e.ready && e.online && dg(e.phone) && !(room.kicked && room.kicked[dg(e.phone)]))
-      .map(e => {
-        const phone = dg(e.phone);
-        const existing = (state.players || []).find(p => p.roomId === room.id && dg(p.phone) === phone && !p.left);
-        return existing ? Object.assign({}, existing, { name: e.name || existing.name, phone }) : {
-          id: 'p_lb_' + room.id + '_' + phone, roomId: room.id, name: e.name || 'Khách', phone,
-          approved: true, viaLobby: true, left: false, playedCount: 0, lastFinishedAt: 0
-        };
-      }).filter(p => !busy.has(p.id));
-  };
+  const code = String(roomCode || '').toUpperCase();
+
+  const room = (state.rooms || []).find(
+    r => String(r.code || '').toUpperCase() === code
+  );
+
+  if (!room) return [];
+
+  const busy = typeof busyPlayerIds === 'function'
+    ? busyPlayerIds()
+    : new Set();
+
+  return (cache[code] || [])
+    .filter(e =>
+      e.ready === true &&
+      e.online === true &&
+      !!e.id &&
+      !(e.phone && room.kicked && room.kicked[dg(e.phone)])
+    )
+    .map(e => {
+      // Dùng ID thành viên Supabase, không phụ thuộc số điện thoại.
+      const existing = (state.players || []).find(p =>
+        p.roomId === room.id &&
+        !p.left &&
+        p.lobbyMemberId === e.id
+      );
+
+      const player = existing
+        ? Object.assign({}, existing, {
+            name: e.name || existing.name,
+            lobbyMemberId: e.id
+          })
+        : {
+            id: 'p_lbm_' + room.id + '_' + e.id,
+            lobbyMemberId: e.id,
+            roomId: room.id,
+            name: e.name || 'Khách',
+            approved: true,
+            viaLobby: true,
+            left: false,
+            playedCount: 0,
+            lastFinishedAt: 0
+          };
+
+      return player;
+    })
+    .filter(p => !busy.has(p.id));
+};
   const entryOf = p => {
     const r = getRoom(p.roomId);
     return r && dg(p.phone) ? (cache[String(r.code).toUpperCase()] || []).find(e => dg(e.phone) === dg(p.phone)) : null;
