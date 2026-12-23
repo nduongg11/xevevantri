@@ -8601,9 +8601,28 @@ function renderGuestHomeCard() {
     // Hàng chờ TRỰC TIẾP dùng đúng nguồn chung của hệ thống.
     // getSmartQueue đã hợp nhất state.players với Lobby, bao gồm cả khách
     // chưa có bản ghi state.players, đồng thời giữ thứ tự ưu tiên ghép trận.
-    const waitingPlayers = (typeof getSmartQueue === 'function' && currentRoom.id)
+    const smartQueuePlayers = (typeof getSmartQueue === 'function' && currentRoom.id)
         ? getSmartQueue(currentRoom).filter(p => p && p.roomId === currentRoom.id && !p.left)
         : athletes.filter(p => !busy.has(p.id) && !p.left && !p.viaLobby && p.manualReady === true);
+    // Guest display supplements the canonical smart queue with the live Lobby
+    // snapshot. This is presentation-only; getSmartQueue and match dispatch stay
+    // unchanged. De-duplicate by Lobby UUID first (phone can be private/blank).
+    const lobbyDisplayPlayers = (typeof window.PZLobbyDisplayWaitingPlayers === 'function' && currentRoom.code)
+        ? window.PZLobbyDisplayWaitingPlayers(currentRoom.code)
+        : [];
+    const waitingByIdentity = new Map();
+    const addWaitingPlayer = p => {
+        if (!p || p.left || p.roomId !== currentRoom.id || busy.has(p.id)) return;
+        const key = p.lobbyMemberId ? 'lobby:' + String(p.lobbyMemberId)
+            : (digitsOf(p.phone) || String(p.id));
+        if (!waitingByIdentity.has(key)) waitingByIdentity.set(key, p);
+    };
+    smartQueuePlayers.forEach(addWaitingPlayer);
+    lobbyDisplayPlayers.forEach(addWaitingPlayer);
+    const waitingPlayers = [...waitingByIdentity.values()].sort((a, b) =>
+        (Number(a.playedCount) || 0) - (Number(b.playedCount) || 0)
+        || (Number(a.lastFinishedAt) || 0) - (Number(b.lastFinishedAt) || 0)
+        || (Number(a.ticketStartedAt) || 0) - (Number(b.ticketStartedAt) || 0));
     const upcomingMatches = waitingPlayers;
 
     // Trận đã hoàn thành lấy từ nhật ký (logs kind = match)
@@ -11712,6 +11731,7 @@ setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
   const allow=(base,ok)=>function(...a){if(session?.role!=='guest')return base.apply(this,a);if(!mine()||!ok(...a))return toast('Bạn chỉ điều phối được trận trong phòng mình.','error');return run(()=>base.apply(this,a));};
   const own=id=>roomOf(id)===session.roomId, here=()=>selectedRoomId===session.roomId;
   autoPairMatch=allow(autoPairMatch,()=>here());
+  toggleAutoDispatch=allow(toggleAutoDispatch,here);
   openManualMatchModal=allow(openManualMatchModal,here);
   handleManualMatch=allow(handleManualMatch,here);
   finishMatch=allow(finishMatch,own);
@@ -11727,10 +11747,24 @@ setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
     const box=document.createElement('div');box.style.cssText='position:fixed;inset:0;z-index:10030;background:#000b;display:flex;align-items:center;justify-content:center;padding:16px';
     const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'), names=ids=>esc((ids||[]).map(i=>getPlayer(i)?.name||'?').join(', '));
     const btn=(act,id,t)=>`<button type="button" data-act="${act}" data-id="${esc(id||'')}" style="margin:3px;padding:8px 10px;border-radius:8px;background:#334155;color:#fff">${t}</button>`;
-    box.innerHTML=`<div style="background:#142238;color:#fff;border-radius:16px;padding:16px;width:100%;max-width:360px;max-height:85vh;overflow:auto"><b>Điều phối trận</b><div>${btn('auto','','⚡ Ghép tự động')}${btn('manual','','👥 Ghép thủ công')}</div>`
+    const roomNow=state.rooms.find(r=>r.id===session.roomId);
+    const autoDispatchOn=!!(roomNow&&roomNow.autoDispatch);
+    box.innerHTML=`<div style="background:#142238;color:#fff;border-radius:16px;padding:16px;width:100%;max-width:360px;max-height:85vh;overflow:auto"><b>Điều phối trận</b>`
+      +`<div data-auto-dispatch-status style="margin:10px 0;padding:9px;border-radius:9px;background:#0f172a;color:${autoDispatchOn?'#86efac':'#fbbf24'};font-size:12px;font-weight:700">🤖 Ghép tự động toàn phòng: ${autoDispatchOn?'ĐANG BẬT':'ĐANG TẮT'}</div>`
+      +`<div>${btn('toggleDispatch','',autoDispatchOn?'⏸ Dừng ghép tự động':'▶ Bật ghép tự động')}${btn('auto','','⚡ Ghép ngay')}${btn('manual','','👥 Ghép thủ công')}</div>`
       +state.matches.filter(m=>m.roomId===session.roomId).map(m=>`<div style="border-top:1px solid #334155;padding:8px 0">${esc(m.courtName)}: ${names(m.teamA)} <i>vs</i> ${names(m.teamB)}<div>${btn('A',m.id,'Đội A thắng')}${btn('B',m.id,'Đội B thắng')}${btn('move',m.id,'Chuyển sân')}${btn('cancel',m.id,'Hủy trận')}</div></div>`).join('')
       +`<div>${btn('close','','Đóng')}</div></div>`;
-    box.onclick=e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,id}=b.dataset;box.remove();
+    box.onclick=e=>{const b=e.target.closest('[data-act]');if(!b)return;const {act,id}=b.dataset;
+      if(act==='toggleDispatch'){
+        toggleAutoDispatch();
+        const room=state.rooms.find(r=>r.id===session.roomId), on=!!(room&&room.autoDispatch);
+        const statusEl=box.querySelector('[data-auto-dispatch-status]');
+        const toggleEl=box.querySelector('[data-act="toggleDispatch"]');
+        if(statusEl){statusEl.textContent='🤖 Ghép tự động toàn phòng: '+(on?'ĐANG BẬT':'ĐANG TẮT');statusEl.style.color=on?'#86efac':'#fbbf24';}
+        if(toggleEl)toggleEl.textContent=on?'⏸ Dừng ghép tự động':'▶ Bật ghép tự động';
+        return;
+      }
+      box.remove();
       if(act==='auto')autoPairMatch(session.roomId);else if(act==='manual')openManualMatchModal();
       else if(act==='A'||act==='B'){if(confirm('Xác nhận đội '+act+' thắng?'))finishMatch(id,act);}
       else if(act==='move')openTransferCourtModal(id);else if(act==='cancel'){if(confirm('Hủy trận này?'))cancelMatch(id);}};
