@@ -180,19 +180,19 @@
     return `<article class="pzb-room-card"><div class="pzb-room-top"><span class="pzb-game-chip">${room.game_type==='chess'?'♟ CỜ VUA':'帥 CỜ TƯỚNG'}</span><span class="pzb-status">${status}</span></div>
       <h3>${esc(room.name)}</h3><div class="pzb-room-code">MÃ PHÒNG: <b>${esc(room.code)}</b></div>
       <div class="pzb-counts"><span>♟ ${players.length}/2 người chơi</span><span>👁 ${viewers.length} người xem</span></div>
-      <div class="pzb-small-list">${players.map(m=>`<span>${m.seat==='white'?'⚪':'⚫'} ${esc(m.name)}</span>`).join('')||'<span>Chưa có người chơi</span>'}</div>
+      <div class="pzb-small-list">${players.map(m=>`<span>${m.seat==='white'?'⚪':'⚫'} ${esc(m.name)} · ${m.online?'Đang online':'Offline · vẫn giữ ghế'}</span>`).join('')||'<span>Chưa có người chơi</span>'}</div>
       <button type="button" class="pzb-primary" data-act="open" data-room="${esc(room.id)}">Vào phòng / Xem bàn cờ</button></article>`;
   }
 
   function renderRoom(room) {
     const a=auth(), me=myMember(room), minePending=(room.requests||[]).some(q=>String(q.member_id)===actorId());
     const players=seatPlayers(room), viewers=(room.members||[]).filter(m=>!m.seat), game=room.game||null;
-    const kind=room.game_type, canStart=players.length===2 && (!game || ['waiting','ended','abandoned'].includes(game.status));
+    const kind=room.game_type, canStart=players.length===2 && players.every(m=>m.online===true) && (!game || ['waiting','ended','abandoned'].includes(game.status));
     const side=me?.seat==='white'?'w':me?.seat==='black'?'b':'';
     return `<div class="pzb-room-toolbar"><button type="button" class="pzb-soft" data-act="back">← Danh sách phòng</button><button type="button" class="pzb-danger" data-act="leave">Rời phòng cờ</button></div>
       <div class="pzb-room-detail-head"><div><span class="pzb-game-chip">${kind==='chess'?'♟ CỜ VUA':'帥 CỜ TƯỚNG'}</span><h2>${esc(room.name)}</h2><p>Mã phòng <b>${esc(room.code)}</b> · Chủ phòng: ${esc(room.created_by_name)}</p></div><div class="pzb-seat-pill">${me?.seat?`Bạn: ${me.seat==='white'?'Trắng / Đỏ':'Đen'}`:'Bạn đang xem'}</div></div>
       <div class="pzb-main-grid"><section class="pzb-panel"><h3>👥 Người trong phòng (${roomMemberCount(room)})</h3>
-        <div class="pzb-members">${(room.members||[]).map(m=>`<div class="pzb-member"><span class="pzb-member-role">${m.seat==='white'?'⚪ Trắng/Đỏ':m.seat==='black'?'⚫ Đen':'👁 Người xem'}</span><b>${esc(m.name)}${String(m.member_id)===actorId()?' (Bạn)':''}</b><span class="pzb-mic-state">${m.mic_enabled?'🎙️ Mic bật':'🔇 Mic tắt'}</span></div>`).join('')||'<p>Chưa có ai trong phòng.</p>'}</div>
+        <div class="pzb-members">${(room.members||[]).map(m=>`<div class="pzb-member"><span class="pzb-member-role">${m.seat==='white'?'⚪ Trắng/Đỏ':m.seat==='black'?'⚫ Đen':'👁 Người xem'}</span><b>${esc(m.name)}${String(m.member_id)===actorId()?' (Bạn)':''}</b><span class="pzb-mic-state">${m.online?'🟢 Đang online':'🟡 Offline · vẫn giữ vị trí'} · ${m.mic_enabled?'🎙️ Mic bật':'🔇 Mic tắt'}</span></div>`).join('')||'<p>Chưa có ai trong phòng.</p>'}</div>
         ${!me?'<button class="pzb-primary" data-act="join-active">Vào xem phòng</button>':''}
         ${me&&!me.seat?`<div class="pzb-request"><label>Xin vào vị trí<select id="pzb-request-seat"><option value="auto">Vị trí còn trống bất kỳ</option><option value="white">Trắng / Đỏ</option><option value="black">Đen</option></select></label><button class="pzb-primary" data-act="request" ${minePending?'disabled':''}>${minePending?'Đã gửi yêu cầu':'Xin vào chơi'}</button></div>`:''}
         ${canReview(room)&&(room.requests||[]).length?`<h4 class="pzb-subtitle">Yêu cầu xin vào chơi</h4>${room.requests.map(q=>`<div class="pzb-request-row"><span><b>${esc(q.name)}</b><small>Xin: ${q.requested_seat==='auto'?'vị trí trống':q.requested_seat==='white'?'Trắng/Đỏ':'Đen'}</small></span><span><button data-act="review" data-request="${esc(q.id)}" data-approve="1" class="pzb-approve">Duyệt</button><button data-act="review" data-request="${esc(q.id)}" data-approve="0" class="pzb-reject">Từ chối</button></span></div>`).join('')}`:''}
@@ -273,7 +273,7 @@
     const act=b.dataset.act, room=currentRoom();
     try {
       if(act==='refresh'){await refresh();return;}
-      if(act==='back'){await leaveActive({silent:true});render();return;}
+      if(act==='back'){await suspendActive();render();return;}
       if(act==='open'){await openRoom(b.dataset.room);return;}
       if(act==='join-active'){if(room)await joinRoom(room.id);return;}
       if(act==='leave'){await leaveActive();return;}
@@ -288,7 +288,7 @@
   }
 
   async function openRoom(id) {
-    if(activeRoomId && String(activeRoomId)!==String(id)) await leaveActive({silent:true});
+    if(activeRoomId && String(activeRoomId)!==String(id)) await suspendActive();
     await joinRoom(id);
   }
   async function joinRoom(id) {
@@ -506,8 +506,22 @@
     if(!opts.silent)notify('Đã rời phòng cờ. Mic và kết nối phòng đã ngắt.','success');
   }
 
-  window.PZBoardRooms={mount,leaveActive,refresh};
+  // Local logout / switching views may stop media, but never sends a server-side
+  // leave command. The seat remains reserved until the explicit Rời phòng cờ action.
+  async function suspendActive() {
+    if(!activeRoomId)return;
+    await disconnectVoice();
+    activeRoomId='';selectedSquare=-1;selectedRevision=-1;
+  }
+
+  window.PZBoardRooms={mount,leaveActive,suspendActive,refresh};
   setInterval(()=>{if(host&&host.isConnected&&activeRoomId&&auth()?.token){call('pz_board_heartbeat',{p_token:actorToken(),p_room_id:activeRoomId}).catch(()=>{});}},12000);
   setInterval(()=>{if(host&&host.isConnected&&document.visibilityState!=='hidden')refresh().catch(()=>{});},7000);
-  window.addEventListener('pagehide',()=>{if(activeRoomId){const id=activeRoomId;try{voiceStream?.getTracks().forEach(t=>t.stop());}catch(_){};try{call('pz_board_leave_room',{p_token:actorToken(),p_room_id:id}).catch(()=>{});}catch(_){};}});
+  // Closing/reloading a tab only drops local media. It must NOT release the
+  // board-room membership or seat; only an explicit leave action may do that.
+  window.addEventListener('pagehide',()=>{
+    if(!activeRoomId)return;
+    try{call('pz_board_set_mic',{p_token:actorToken(),p_room_id:activeRoomId,p_enabled:false}).catch(()=>{});}catch(_){}
+    try{voiceStream?.getTracks().forEach(t=>t.stop());}catch(_){}
+  });
 })();

@@ -412,7 +412,7 @@
   function pzSocialOnlySession() { return pzSocialMode(); }
   window.PZIsXeveSocialMode = pzSocialMode;
   const isMine = (m, s) => m && !!s?.sessionId && m.sessionId === s.sessionId && m.court === s.courtCode && m.room === s.roomCode && m.phone === dg(s.phone);
-  const REFUSED = { full: 'Phòng đã đủ slot, chưa thể điểm danh.', locked: 'Phòng đang khóa, không nhận thêm khách.', kicked: 'Bạn đã bị chủ sân mời ra khỏi phòng này.', no_room: 'Không tìm thấy phòng.', bad_phone: 'Số điện thoại không hợp lệ.' };
+  const REFUSED = { full: 'Phòng đã đủ slot, chưa thể điểm danh.', locked: 'Phòng đang khóa, không nhận thêm khách.', kicked: 'Bạn đã bị chủ sân mời ra khỏi phòng này.', already_checked_in: 'Số điện thoại này đang có lượt điểm danh được giữ. Hãy đăng nhập lại bằng đúng số điện thoại để khôi phục lượt cũ.', no_room: 'Không tìm thấy phòng.', bad_phone: 'Số điện thoại không hợp lệ.' };
 
   async function join() {
     const s = session;
@@ -477,7 +477,10 @@
   function drop(tellServer) {
     if (!me) return;
     const token = me.token;
-    try { const pending = window.PZBoardRooms?.leaveActive?.({ silent: true, reason: 'lobby-exit' }); if (pending?.catch) pending.catch(() => {}); } catch (_) {}
+    // Stop local board audio/video state without releasing the server-side seat.
+    // On an explicit THOÁT PHÒNG, pz_lobby_leave below releases every board seat
+    // and pending request in the same server operation.
+    try { const boardAction = window.PZBoardRooms?.suspendActive?.(); if (boardAction?.catch) boardAction.catch(() => {}); } catch (_) {}
     if(voiceRecorder?.state==='recording'){try{voiceRecorder.stop();}catch(_){}}
     if(voiceTimer){clearInterval(voiceTimer);voiceTimer=null;}
     voiceStream?.getTracks().forEach(t=>t.stop());voiceStream=null;voiceRecorder=null;voiceChunks=[];
@@ -491,8 +494,10 @@
   }
   async function guestTick() {
     if (!me) return join();
-    if (!isMine(me, session)) return drop(true);
+    // A role/session switch may hide this local lobby UI, but is not an explicit room exit.
+    if (!isMine(me, session)) return drop(false);
     const p = await rpc('pz_lobby_ping', { p_token: me.token });
+    if (p.status === 'revoked') { drop(false); toast('Phiên khách đã được chủ sân thu hồi.', 'error'); clearPersistentGuestSession(); logout(true); return; }
     if (p.status === 'kicked') { drop(false); toast(REFUSED.kicked, 'error'); clearPersistentGuestSession(); logout(true); return; }
     if (p.status === 'gone') {      // hết hạn giữ slot, hoặc SĐT này vừa vào từ thiết bị khác
       const other = (await fetchList(me.court, me.room, { kind: 'member', token: me.token })).some(e => dg(e.phone) === me.phone && e.online);
@@ -599,7 +604,9 @@
     finishMyXeveSession = window.vtLeave;
   }
   const baseLogout = logout;
-  logout = function () { drop(true); blockedSession = ''; return baseLogout.apply(this, arguments); };
+  // Generic logout / role switch must not release the lobby slot. Only the
+  // explicit THOÁT PHÒNG action (leave()) sends pz_lobby_leave.
+  logout = function () { drop(false); blockedSession = ''; return baseLogout.apply(this, arguments); };
 
   /* ---------- Kênh trực tiếp của phòng ---------- */
   function connect() {
@@ -1635,6 +1642,7 @@
     const player = (state.players || []).find(p => !p.left && dg(p.phone) === dg(session.phone) && (!session.roomId || p.roomId === session.roomId));
     if (player && typeof window.vtLeave === 'function') return window.vtLeave();
     if (!confirm('Bạn muốn thoát phòng và kết thúc phiên hiện tại?')) return false;
+    drop(true); // explicit THOÁT PHÒNG: release membership and reserved slots
     try { if (typeof clearPersistentGuestSession === 'function') clearPersistentGuestSession(); } catch (_) {}
     logout(true);
     return true;

@@ -100,11 +100,12 @@ async function loadActiveGuestSessions() {
             return;
         }
         const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        const expiryLabel = value => !value ? 'Không xác định' : String(value).toLowerCase() === 'infinity' ? 'Không giới hạn (đang giữ lượt)' : new Date(value).toLocaleString('vi-VN');
         box.innerHTML = data.map(s => `
             <div class="flex items-center justify-between gap-2 bg-[#0f172a] px-2.5 py-1.5 rounded-lg border border-[#40516a]">
                 <div>
                     <div class="text-slate-200 font-medium">Phòng: ${safe(s.room_code)}</div>
-                    <div class="text-[10px] text-slate-400">Hết hạn: ${s.expires_at ? new Date(s.expires_at).toLocaleString('vi-VN') : 'Không xác định'} • Tạo lúc: ${new Date(s.created_at).toLocaleString('vi-VN')}</div>
+                    <div class="text-[10px] text-slate-400">Hết hạn: ${safe(expiryLabel(s.expires_at))} • Tạo lúc: ${new Date(s.created_at).toLocaleString('vi-VN')}</div>
                 </div>
                 <button type="button" onclick="revokeGuestSession('${safe(s.id)}')" class="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-[10px]">Thu hồi</button>
             </div>
