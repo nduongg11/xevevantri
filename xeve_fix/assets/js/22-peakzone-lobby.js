@@ -161,8 +161,10 @@
   };
 
   /* ---------- Hàng chờ: chỉ người đã bấm BẮT ĐẦU XÉ VÉ ---------- */
-  const eligible = p => { const e = entryOf(p); return e ? !!(e.ready && e.online) : !!(p.manualReady && !p.viaLobby); };
-  const baseQueue = getSmartQueue;
+const eligible = p => {
+  const e = entryOf(p);
+  return e ? Boolean(e.queued ?? (e.ready && e.online)) : !!(p.manualReady && !p.viaLobby);
+};  const baseQueue = getSmartQueue;
   getSmartQueue = function (r) {
     const seen = new Set();
     return baseQueue(r).filter(p => {
@@ -294,10 +296,22 @@
     renderOwner();
   }
   function statusText(e, room) {
-    const playing = state.players.some(p => p.roomId === room.id && dg(p.phone) === dg(e.phone) && busyPlayerIds().has(p.id));
-    const [t, c] = !e.online ? ['Mất kết nối, đang giữ slot', '#fbbf24'] : playing ? ['Đang đánh', '#38bdf8'] : e.ready ? ['Trong hàng chờ', '#4ade80'] : ['Đã điểm danh', '#94a3b8'];
-    return `<span style="color:${c};font-weight:700">${t}</span>`;
-  }
+  const busy = busyPlayerIds();
+  const playing = state.players.some(p =>
+    p.roomId === room.id &&
+    busy.has(p.id) &&
+    ((p.lobbyMemberId && String(p.lobbyMemberId) === String(e.id)) ||
+      (dg(e.phone) && dg(p.phone) === dg(e.phone)))
+  );
+  const [t, c] = !e.online
+    ? ['Tạm mất kết nối (giữ slot)', '#d97706']
+    : playing
+      ? ['Đang đánh', '#0284c7']
+      : e.ready
+        ? ['Đang chờ ghép', '#059669']
+        : ['Đã điểm danh', '#64748b'];
+  return `<span style="color:${c};font-weight:700">${t}</span>`;
+}
   const baseDetail = renderRoomDetail;
   renderRoomDetail = function () { const out = baseDetail.apply(this, arguments); renderOwner(); return out; };
 
@@ -375,7 +389,7 @@
     const p = await rpc('pz_lobby_ping', { p_token: me.token });
     if (p.status === 'kicked') { drop(false); toast(REFUSED.kicked, 'error'); clearPersistentGuestSession(); logout(true); return; }
     if (p.status === 'gone') {      // hết hạn giữ slot, hoặc SĐT này vừa vào từ thiết bị khác
-      const other = (await fetchList(me.court, me.room, { kind: 'member', token: me.token })).some(e => dg(e.phone) === me.phone && e.online);
+      const other = (await fetchList(me.court, me.room, { kind: 'member', token: me.token }))   .some(e => e.id !== me.id && dg(e.phone) && dg(e.phone) === me.phone && e.online); ```[cite: 70]
       drop(false);
       if (other) { toast('SĐT này đang điểm danh trên thiết bị khác.', 'error'); clearPersistentGuestSession(); logout(true); }
       return;
