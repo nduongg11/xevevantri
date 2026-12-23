@@ -3,14 +3,15 @@
 (function () {
   'use strict';
   const STORE = 'pz_lobby_v1';
-  const ICE = [{ urls: 'stun:stun.l.google.com:19302' }];   // thêm máy chủ TURN tại đây nếu cần
+  const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, ...(Array.isArray(window.PZ_TURN_SERVERS) ? window.PZ_TURN_SERVERS : [])]; // cấu hình TURN qua window.PZ_TURN_SERVERS để hỗ trợ NAT khó
   const dg = v => String(v || '').replace(/\D/g, '');
   const h = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = id => document.getElementById(id);
   const G = window.PZGames;
   const cache = {};                 // MÃ PHÒNG -> danh sách điểm danh
   let me = null;                    // { court, room, phone, sessionId, token, id, ready }
-  let channel = null, tab = 'list', joining = false, blockedSession = '';
+  let channel = null, tab = 'list', joining = false, blockedSession = '', sendingChat = false;
+  let voiceRecorder = null, voiceCaptureStream = null, voiceChunks = [], voicePreview = null, voicePreviewUrl = '', voiceStartedAt = 0, voiceDurationMs = 0, voiceClientId = '', voiceUploadBusy = false, textClientId = '', textClientIdFor = '';
   let memberView = 'all', ownerView = 'all';
   let cursor = null, pulling = false, noServer = false;
   let muted = new Set();            // id người đang bị KHÓA MÕM trong phòng của tôi
@@ -123,8 +124,12 @@
     const busy = busyPlayerIds();
     for (const e of list) {
       const phone = dg(e.phone);
-      if (!e.ready || (room.kicked && room.kicked[phone])) continue;
+      if (room.kicked && room.kicked[phone]) continue;
       let p = state.players.find(x => x.roomId === room.id && dg(x.phone) === phone);
+      if (!e.ready) {
+        if (p && p.viaLobby && p.lobbyReady) { p.lobbyReady = false; changed = true; }
+        continue;
+      }
       if (!p) {
         const old = state.players.find(x => dg(x.phone) === phone) || {};
         p = { id: 'p_lb_' + room.id + '_' + phone, roomId: room.id, name: e.name, phone, level: old.level || 'Trung Bình', group: old.group || '', gender: old.gender || 'U',
@@ -132,6 +137,11 @@
         if (old.dupr !== undefined) p.dupr = old.dupr;
         state.players.push(p); changed = true;
       } else if (!p.viaLobby || p.left) { p.viaLobby = true; p.left = false; delete p.manualReady; changed = true; }
+      if (p.lobbyReady !== !!e.ready) {
+        const wasReady = p.lobbyReady === true;
+        p.lobbyReady = !!e.ready; changed = true;
+        if (e.ready && !wasReady) window.pzOwnerReadyNotification?.(p.name || e.name, room.code);
+      }
     }
     const here = new Set(list.map(e => dg(e.phone)));
     state.players.forEach(p => {
@@ -294,9 +304,11 @@
     if (!me) return;
     const token = me.token;
     hangUp();
+    if (voiceRecorder) { voiceRecorder.onstop = null; voiceRecorder.ondataavailable = null; try { if (voiceRecorder.state !== 'inactive') voiceRecorder.stop(); } catch (e) {} voiceRecorder = null; }
+    voiceCaptureStream?.getTracks().forEach(t => t.stop()); voiceCaptureStream = null;
     if (tellServer) rpc('pz_lobby_leave', { p_token: token }).catch(fail);
     if (channel) { sbClient.removeChannel(channel); channel = null; }
-    me = null; keep(); chats.length = 0; cursor = null; muted = new Set(); game = null; invite = null;
+    me = null; keep(); chats.forEach(m => { if (m.url) URL.revokeObjectURL(m.url); }); chats.length = 0; if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl); voicePreviewUrl = ''; voicePreview = null; voiceClientId = ''; textClientId = ''; textClientIdFor = ''; cursor = null; muted = new Set(); game = null; invite = null;
     if ($('pzl')) $('pzl').hidden = true;
   }
   async function guestTick() {
@@ -380,7 +392,8 @@
       applyMuted(res.muted);          // áp khóa trước khi xử lý tín hiệu video
       if (history) chats.length = 0;
       for (const ev of res.events) {
-        if (ev.event === 'chat') addChat(ev.payload);
+        if (ev.event === 'chat') addChat({ ...ev.payload, type: 'text' });
+        else if (ev.event === 'voice') await receiveVoice(ev.payload).catch(e => { console.warn('[PeakZone voice]', e); toast('Không tải được tin nhắn thoại.', 'error'); });
         else await onRtc(ev.payload).catch(e => console.warn('[PeakZone call]', e));
       }
       if (history) renderChat();
@@ -401,6 +414,8 @@
     }
     const input = $('pzlText'), btn = $('pzlSend');
     if (input) { input.disabled = btn.disabled = now; input.placeholder = now ? '🔇 Bạn đang bị khóa chat' : 'Nhắn cả phòng…'; }
+    if ($('pzlRecord')) $('pzlRecord').disabled = now;
+    if ($('pzlVoiceSend')) $('pzlVoiceSend').disabled = now || voiceUploadBusy;
     document.querySelectorAll('#pzlVideos figure').forEach(paint);
   }
   // Máy người xem tự bỏ hình của người bị khóa (giữ tiếng), kể cả khi máy người đó vẫn gửi.
@@ -415,20 +430,108 @@
   }
   const member = id => me && (cache[me.room] || []).find(e => e.id === id);
 
-  /* ---------- Chat ---------- */
+  /* ---------- Chat chữ + tin nhắn thoại ---------- */
   const chats = [];
   function addChat(m) {
-    chats.push({ name: String(m.name || '').slice(0, 60), text: String(m.text || '').slice(0, 500), from: m.from });
-    if (chats.length > 200) chats.shift();
+    const id = String(m.voice_id || m.client_id || m.id || '');
+    if (id && chats.some(x => String(x.voice_id || x.id || '') === id)) return;
+    chats.push({ type: m.type || 'text', name: String(m.name || '').slice(0, 60), text: String(m.text || '').slice(0, 500), from: m.from, voice_id: m.voice_id, url: m.url || '', duration_ms: Number(m.duration_ms || 0), file_name: m.file_name || '' });
+    if (chats.length > 200) { const old = chats.shift(); if (old.url) URL.revokeObjectURL(old.url); }
     renderChat();
     if (tab !== 'chat') $('pzlTab-chat')?.classList.add('new');
   }
+  function durationLabel(ms) {
+    const sec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  }
   function renderChat() {
     const box = $('pzlLog'); if (!box || !me) return;
-    box.innerHTML = chats.map(m => `<p class="${m.from === me.id ? 'mine' : ''}"><b>${h(m.name)}</b> ${h(m.text)}</p>`).join('') || '<p>Chưa có tin nhắn.</p>';
+    box.innerHTML = chats.map(m => m.type === 'voice'
+      ? `<div class="msg ${m.from === me.id ? 'mine' : ''}"><b>${h(m.name)}</b><div class="voice-msg"><span>🎙️ Tin nhắn thoại • ${durationLabel(m.duration_ms)}</span><audio controls preload="none" src="${h(m.url)}"></audio></div></div>`
+      : `<p class="${m.from === me.id ? 'mine' : ''}"><b>${h(m.name)}</b> ${h(m.text)}</p>`).join('') || '<p>Chưa có tin nhắn.</p>';
     box.scrollTop = box.scrollHeight;
   }
-
+  function blobPartBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+      reader.onerror = () => reject(reader.error || new Error('Không đọc được dữ liệu ghi âm.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+  async function receiveVoice(meta) {
+    if (!me || !meta?.voice_id || chats.some(x => x.voice_id === meta.voice_id)) return;
+    const parts = [];
+    for (let i = 0; i < Number(meta.chunk_count || 0); i++) {
+      const r = await rpc('pz_room_voice_get_chunk', { p_token: me.token, p_voice_id: meta.voice_id, p_chunk_index: i });
+      if (r.status !== 'ok' || !r.data) throw new Error('Thiếu dữ liệu âm thanh.');
+      const raw = atob(String(r.data).replace(/\s/g, '')), bytes = new Uint8Array(raw.length);
+      for (let j = 0; j < raw.length; j++) bytes[j] = raw.charCodeAt(j);
+      parts.push(bytes);
+    }
+    const blob = new Blob(parts, { type: meta.mime_type || 'audio/webm' });
+    addChat({ ...meta, type: 'voice', url: URL.createObjectURL(blob) });
+  }
+  async function startVoiceRecording() {
+    if (!me || imMuted()) return;
+    if (voicePreview || voiceUploadBusy) return toast('Gửi hoặc hủy bản ghi hiện tại trước khi ghi âm tin mới.', 'info');
+    voiceClientId = '';
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Trình duyệt chưa hỗ trợ ghi âm. Hãy dùng Chrome/Safari bản mới và HTTPS.', 'error');
+    try {
+      voiceCaptureStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceChunks = []; voiceStartedAt = Date.now();
+      const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(x => MediaRecorder.isTypeSupported?.(x));
+      voiceRecorder = new MediaRecorder(voiceCaptureStream, mime ? { mimeType: mime } : undefined);
+      voiceRecorder.ondataavailable = e => { if (e.data?.size) voiceChunks.push(e.data); };
+      voiceRecorder.onstop = () => {
+        voiceCaptureStream?.getTracks().forEach(t => t.stop()); voiceCaptureStream = null;
+        voiceDurationMs = Math.max(0, Date.now() - voiceStartedAt);
+        voiceClientId = voiceClientId || (crypto.randomUUID ? crypto.randomUUID() : 'voice_' + Date.now() + '_' + Math.random().toString(36).slice(2));
+        voicePreview = new Blob(voiceChunks, { type: voiceRecorder?.mimeType || 'audio/webm' });
+        if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl);
+        voicePreviewUrl = URL.createObjectURL(voicePreview);
+        const preview = $('pzlVoicePreview'), audio = $('pzlVoiceAudio');
+        if (audio) audio.src = voicePreviewUrl;
+        if (preview) preview.hidden = false;
+        if ($('pzlRecord')) $('pzlRecord').textContent = '🎙️ Ghi âm';
+        if ($('pzlVoiceDuration')) $('pzlVoiceDuration').textContent = durationLabel(voiceDurationMs);
+        voiceRecorder = null;
+      };
+      voiceRecorder.start(1000); // không đặt bộ đếm hoặc giới hạn thời lượng; người dùng tự dừng.
+      if ($('pzlRecord')) $('pzlRecord').textContent = '⏹ Dừng ghi âm';
+      toast('Đang ghi âm. Bấm Dừng ghi âm khi bạn nói xong.', 'info');
+    } catch (e) { voiceCaptureStream?.getTracks().forEach(t => t.stop()); voiceCaptureStream = null; toast('Không mở được micro. Hãy cấp quyền cho trang.', 'error'); }
+  }
+  function stopVoiceRecording() {
+    if (voiceRecorder && voiceRecorder.state !== 'inactive') voiceRecorder.stop();
+  }
+  async function uploadVoiceMessage() {
+    if (!me || !voicePreview || voiceUploadBusy) return;
+    if (voicePreview.size > 104857600) return toast('File ghi âm vượt giới hạn dung lượng 100 MB. Hãy giảm chất lượng hoặc chia thành các tin nhắn riêng.', 'error');
+    voiceUploadBusy = true;
+    const sendBtn = $('pzlVoiceSend'); if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Đang gửi…'; }
+    try {
+      const mime = voicePreview.type || 'audio/webm';
+      const init = await rpc('pz_room_voice_init', { p_token: me.token, p_total_bytes: voicePreview.size, p_mime_type: mime, p_file_name: 'voice-note', p_client_id: voiceClientId });
+      if (init.status === 'already_sent') { if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl); voicePreviewUrl = ''; voicePreview = null; voiceClientId = ''; if ($('pzlVoicePreview')) $('pzlVoicePreview').hidden = true; if ($('pzlVoiceAudio')) $('pzlVoiceAudio').removeAttribute('src'); toast('Tin nhắn thoại này đã được gửi trước đó.', 'success'); await pull(); return; }
+      if (init.status !== 'ok') throw new Error(init.status === 'muted' ? 'Bạn đang bị khóa chat.' : init.status === 'too_large' ? 'File vượt giới hạn 100 MB.' : 'Không tạo được tin nhắn thoại.');
+      const chunkSize = Number(init.chunk_size || 262144), count = Number(init.chunk_count || 0);
+      for (let i = 0; i < count; i++) {
+        const part = voicePreview.slice(i * chunkSize, Math.min(voicePreview.size, (i + 1) * chunkSize));
+        const data = await blobPartBase64(part);
+        const saved = await rpc('pz_room_voice_chunk', { p_token: me.token, p_voice_id: init.voice_id, p_chunk_index: i, p_data: data });
+        if (saved.status !== 'ok') throw new Error('Tải lên tin nhắn thoại bị gián đoạn ở phần ' + (i + 1) + '.');
+      }
+      const done = await rpc('pz_room_voice_finish', { p_token: me.token, p_voice_id: init.voice_id, p_duration_ms: voiceDurationMs });
+      if (done.status !== 'ok') throw new Error(done.status === 'muted' ? 'Bạn đang bị khóa chat.' : 'Chưa hoàn tất lưu tin nhắn thoại.');
+      if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl);
+      voicePreviewUrl = ''; voicePreview = null; voiceClientId = '';
+      if ($('pzlVoicePreview')) $('pzlVoicePreview').hidden = true;
+      if ($('pzlVoiceAudio')) $('pzlVoiceAudio').removeAttribute('src');
+      toast('Đã gửi tin nhắn thoại.', 'success'); await pull();
+    } catch (e) { toast(e?.message || 'Không gửi được tin nhắn thoại.', 'error'); }
+    finally { voiceUploadBusy = false; if ($('pzlVoiceSend')) { $('pzlVoiceSend').disabled = false; $('pzlVoiceSend').textContent = 'Gửi voice'; } }
+  }
   /* ---------- Cờ vua / cờ tướng ---------- */
   let game = null, invite = null, pick = -1;
   const GLYPH = {
@@ -522,7 +625,9 @@
     }
     const status = game.over ? `${game.over.why}: ${!game.over.winner ? 'hòa' : game.over.winner === mine ? 'bạn thắng 🎉' : 'bạn thua'}`
       : game.waiting ? `Đang chờ ${game.foeName} nhận lời…` : game.s.turn === mine ? (g.inCheck(game.s, mine) ? 'Bạn đang bị chiếu!' : 'Đến lượt bạn') : `Lượt của ${game.foeName}`;
-    box.innerHTML = `<div class="row"><b>${h(status)}</b><button data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><p>Đối thủ: ${h(game.foeName)}</p><div class="board ${tab}">${cells}</div>`;
+    const xiangqiLines = `<svg class="xq-lines" viewBox="0 0 800 900" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#70451f" stroke-width="4"><path d="M0 0H800 M0 100H800 M0 200H800 M0 300H800 M0 400H800 M0 500H800 M0 600H800 M0 700H800 M0 800H800 M0 900H800 M0 0V900 M100 0V400 M100 500V900 M200 0V400 M200 500V900 M300 0V400 M300 500V900 M400 0V400 M400 500V900 M500 0V400 M500 500V900 M600 0V400 M600 500V900 M700 0V400 M700 500V900 M800 0V900 M300 0L500 200 M500 0L300 200 M300 700L500 900 M500 700L300 900"/></g><g fill="#70451f" font-size="44" font-weight="700" text-anchor="middle"><text x="245" y="468">楚 河</text><text x="555" y="468">漢 界</text></g></svg>`;
+    const boardMarkup = tab === 'xiangqi' ? `<div class="board xiangqi">${xiangqiLines}${cells}</div>` : `<div class="board chess">${cells}</div>`;
+    box.innerHTML = `<div class="row"><b>${h(status)}</b><button data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><p>Đối thủ: ${h(game.foeName)}</p>${boardMarkup}`;
   }
 
   /* ---------- Gọi mic / video (WebRTC, nối trực tiếp giữa các máy) ---------- */
@@ -542,6 +647,11 @@
     if (stream) { signal({ type: 'bye' }); stream.getTracks().forEach(t => t.stop()); stream = null; }
     [...peers.keys()].forEach(closePeer);
     $('pzlVid-me')?.remove(); renderCall();
+  }
+  async function switchCallMode(video) {
+    if (stream) { await signal({ type: 'bye' }); stream.getTracks().forEach(t => t.stop()); stream = null; }
+    [...peers.keys()].forEach(closePeer); $('pzlVid-me')?.remove();
+    await callUp(!!video);
   }
   function closePeer(id) { peers.get(id)?.pc.close(); peers.delete(id); $('pzlVid-' + id)?.remove(); }
   function tile(id, name, media) {
@@ -660,7 +770,7 @@
   function renderCall() {
     const bar = $('pzlCallBar'); if (!bar) return;
     bar.innerHTML = !stream ? `<button data-call="mic" class="go">🎙️ Gọi mic</button><button data-call="video" class="go">📹 Gọi video</button>`
-      : stream.getTracks().map(t => t.kind === 'video' && imMuted() ? '<button disabled>📷 Camera: đã khóa</button>' : `<button data-track="${t.kind}">${t.kind === 'audio' ? '🎙️ Mic' : '📷 Camera'}: ${t.enabled ? 'bật' : 'tắt'}</button>`).join('') + `<button data-call="end" class="bad">Rời cuộc gọi</button>`;
+      : stream.getTracks().map(t => t.kind === 'video' && imMuted() ? '<button disabled>📷 Camera: đã khóa</button>' : `<button data-track="${t.kind}">${t.kind === 'audio' ? '🎙️ Mic' : '📷 Camera'}: ${t.enabled ? 'bật' : 'tắt'}</button>`).join('') + (stream.getVideoTracks().length ? `<button data-call="switch-audio">Chuyển sang gọi thoại</button>` : `<button data-call="switch-video">Chuyển sang gọi video</button>`) + `<button data-call="end" class="bad">Kết thúc cuộc gọi</button>`;
   }
 
   /* ---------- Màn hình phòng ---------- */
@@ -693,18 +803,18 @@
 #pzl>*{width:100%;max-width:560px;margin-inline:auto;box-sizing:border-box;padding-inline:12px}#pzl button{background:#263449;color:#fff;border-radius:10px;padding:8px 12px;font-weight:700;min-height:36px}#pzl button.go{background:#0e7490}#pzl button.bad{background:#be123c}
 #pzl .pzl-view{display:flex;gap:8px;margin:8px 0}#pzl .pzl-view button.on{background:#0e7490}#pzl .pzl-time-group{border:1px solid #334155;border-radius:12px;padding:10px;margin:10px 0}#pzl .pzl-time-group h4{font-weight:800;color:#67e8f9;margin-bottom:6px}#pzl .pzl-time-group h4 small{color:#94a3b8;font-weight:500}#pzl .row{justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #263449}#pzl .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#713f12;padding:8px;border-radius:10px;margin:6px 0}#pzl p{margin:6px 0;color:#94a3b8}
 #pzl .start{width:100%;background:#65a30d;font-size:18px;padding:14px}#pzl .start.on{background:#475569;font-size:14px}#pzl nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding-block:6px}#pzl nav button{padding:6px 2px;font-size:11px;line-height:1.3}#pzl nav button.on{background:#0891b2}#pzl nav button.new::after{content:' •';color:#f87171}
-#pzl main{flex:1;overflow:auto;padding-bottom:16px}#pzl .board{display:grid;width:min(100%,62vh);margin:8px auto;gap:1px;background:#92400e}#pzl .board.chess{grid-template-columns:repeat(8,1fr)}#pzl .board.xiangqi{grid-template-columns:repeat(9,1fr);width:min(100%,56vh)}
-#pzl .board button{aspect-ratio:1;padding:0;min-height:0;min-width:0;border-radius:0;background:#f0d9b5;display:flex;align-items:center;justify-content:center;font-size:min(8vw,36px);line-height:1}#pzl .board button.dk{background:#b58863}#pzl .board button.sel{background:#facc15}#pzl .board button.to{box-shadow:inset 0 0 0 4px #16a34a}
-#pzl .board i{font-style:normal}#pzl .chess i.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}#pzl .chess i.b{color:#111}#pzl .xiangqi i{width:88%;aspect-ratio:1;border-radius:50%;background:#fff7ed;border:2px solid currentColor;display:flex;align-items:center;justify-content:center;font-size:min(6vw,24px);font-weight:700}#pzl .xiangqi i.w{color:#b91c1c}#pzl .xiangqi i.b{color:#111}
+#pzl main{flex:1;overflow:auto;padding-bottom:16px}#pzl .board{display:grid;width:min(100%,62vh);margin:8px auto;gap:1px;background:#92400e}#pzl .board.chess{grid-template-columns:repeat(8,1fr)}#pzl .board.xiangqi{position:relative;display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(10,1fr);gap:0;width:min(100%,52vh);aspect-ratio:8/9;background:#f1d29a;border:1px solid #70451f;overflow:hidden}#pzl .xq-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#pzl .board button{aspect-ratio:1;padding:0;min-height:0;min-width:0;border-radius:0;background:#f0d9b5;display:flex;align-items:center;justify-content:center;font-size:min(8vw,36px);line-height:1}#pzl .board button.dk{background:#b58863}#pzl .board button.sel{background:#facc15}#pzl .board button.to{box-shadow:inset 0 0 0 4px #16a34a}#pzl .board.xiangqi button{z-index:1;aspect-ratio:auto;width:100%;height:100%;background:transparent;border-radius:0;font-size:inherit}
+#pzl .board i{font-style:normal}#pzl .chess i.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}#pzl .chess i.b{color:#111}#pzl .xiangqi i{width:86%;aspect-ratio:1;border-radius:50%;background:#fff7ed;border:2px solid currentColor;display:flex;align-items:center;justify-content:center;font-size:min(5.4vw,25px);font-weight:800;box-shadow:0 1px 3px #0006}#pzl .xiangqi i.w{color:#b91c1c}#pzl .xiangqi i.b{color:#111}
 #pzlLog{height:45vh;overflow:auto;overflow-wrap:anywhere}#pzlLog p{color:#e2e8f0}#pzlLog p.mine b{color:#67e8f9}#pzl form{display:flex;gap:6px}#pzl input{flex:1;min-width:0;background:#142238;color:#fff;border:1px solid #475569;border-radius:10px;padding:8px}
-#pzlVideos{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}#pzlVideos figure{margin:0;background:#000;border-radius:10px;overflow:hidden}#pzlVideos video{width:100%;aspect-ratio:4/3;object-fit:cover}#pzlVideos figcaption{padding:4px 8px;font-size:12px}#pzlCallBar{display:flex;gap:6px;flex-wrap:wrap}
+#pzl .msg{padding:8px;margin:6px 0;border-radius:10px;background:#1e293b}#pzl .msg.mine{background:#164e63}#pzl .voice-msg{display:grid;gap:6px;margin-top:5px;font-size:12px}#pzl .voice-msg audio,#pzlVoicePreview audio{width:100%;max-width:100%}#pzlVoicePreview{margin-top:8px;padding:10px;border:1px solid #64748b;border-radius:10px;background:#172438}#pzlVoicePreview[hidden]{display:none}#pzlVoicePreview>div{display:flex;gap:8px;margin-top:8px}#pzlVoicePreview button{padding:7px 10px;border-radius:8px;background:#334155;color:#fff}#pzlVoicePreview button.go{background:#0e7490}#pzlVideos{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}#pzlVideos figure{margin:0;background:#000;border-radius:10px;overflow:hidden}#pzlVideos video{width:100%;aspect-ratio:4/3;object-fit:cover}#pzlVideos figcaption{padding:4px 8px;font-size:12px}#pzlCallBar{display:flex;gap:6px;flex-wrap:wrap}
 #toastContainer{z-index:10050!important}`;
     document.head.appendChild(css);
     const el = document.createElement('div'); el.id = 'pzl';
     el.innerHTML = `<header class="row" style="padding-top:calc(8px + env(safe-area-inset-top,0px))"><b id="pzlTitle"></b><span><button type="button" data-do="hide">Thu nhỏ</button> <button type="button" data-do="leave" class="bad">Thoát phòng</button></span></header>
 <div><p id="pzlHint"></p><button type="button" id="pzlStart" data-do="start" class="start"></button><div id="pzlInvite"></div></div>
 <nav>${[['list', '📋 Điểm danh'], ['chess', '♞ Cờ vua'], ['xiangqi', '帥 Cờ tướng'], ['chat', '💬 Chat'], ['call', '📹 Mic/Video']].map(([k, l]) => `<button type="button" id="pzlTab-${k}" data-tab="${k}">${l}</button>`).join('')}</nav>
-<main><section id="pzlPane-list">${RULES}<div id="pzlMembers"></div></section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div id="pzlLog"></div><form id="pzlForm"><input id="pzlText" maxlength="500" placeholder="Nhắn cả phòng…" autocomplete="off"><button id="pzlSend" class="go">Gửi</button></form></section>
+<main><section id="pzlPane-list">${RULES}<div id="pzlMembers"></div></section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div id="pzlLog"></div><form id="pzlForm"><input id="pzlText" maxlength="500" placeholder="Nhắn cả phòng…" autocomplete="off"><button id="pzlRecord" type="button" class="go">🎙️ Ghi âm</button><button id="pzlSend" class="go">Gửi</button></form><div id="pzlVoicePreview" hidden class="voice-preview"><p>Nghe thử tin nhắn thoại • <span id="pzlVoiceDuration"></span></p><audio id="pzlVoiceAudio" controls></audio><div><button id="pzlVoiceSend" type="button" class="go">Gửi voice</button><button id="pzlVoiceCancel" type="button">Hủy</button></div></div></section>
 <section id="pzlPane-call" hidden><div id="pzlCallBar"></div><div id="pzlVideos"></div><p>Cuộc gọi chung cả phòng, nên dùng cho tối đa khoảng 6 người.</p></section></main>`;
     document.body.appendChild(el);
     el.addEventListener('click', ev => {
@@ -718,6 +828,7 @@
       else if (d.do === 'leave') leave();
       else if (d.do === 'start') setReady(!me.ready);
       else if (d.call === 'end') hangUp();
+      else if (d.call === 'switch-video' || d.call === 'switch-audio') { switchCallMode(d.call === 'switch-video'); }
       else if (d.call) callUp(d.call === 'video');
       else if (d.track) { stream.getTracks().filter(t => t.kind === d.track).forEach(t => { t.enabled = !t.enabled; }); renderCall(); }
       else gameClick(b);
@@ -725,9 +836,16 @@
     $('pzlForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       const text = $('pzlText').value.trim(); if (!text || !me) return;
-      try { if (await post('chat', { text })) { addChat({ from: me.id, name: myName(), text }); $('pzlText').value = ''; } }
+      if (sendingChat) return;
+      sendingChat = true; $('pzlSend').disabled = true;
+      if (!textClientId || textClientIdFor !== text) { textClientId = (crypto.randomUUID ? crypto.randomUUID() : 'chat_' + Date.now() + '_' + Math.random().toString(36).slice(2)); textClientIdFor = text; }
+      try { if (await post('chat', { text, client_id: textClientId })) { $('pzlText').value = ''; textClientId = ''; textClientIdFor = ''; await pull(); } }
       catch (e) { toast('Chưa gửi được tin nhắn.', 'error'); fail(e); }
+      finally { sendingChat = false; if ($('pzlSend')) $('pzlSend').disabled = imMuted(); }
     });
+    $('pzlRecord').addEventListener('click', () => voiceRecorder ? stopVoiceRecording() : startVoiceRecording());
+    $('pzlVoiceSend').addEventListener('click', uploadVoiceMessage);
+    $('pzlVoiceCancel').addEventListener('click', () => { if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl); voicePreviewUrl = ''; voicePreview = null; voiceClientId = ''; if ($('pzlVoicePreview')) $('pzlVoicePreview').hidden = true; if ($('pzlVoiceAudio')) $('pzlVoiceAudio').removeAttribute('src'); });
     show('list'); renderCall(); renderChat();
   }
 

@@ -55,7 +55,7 @@
                 roomId: entry.roomId || '',
                 courtName: entry.courtName || '',
                 amount: num(entry.amount, 0),
-                method: entry.method || 'vietqr',
+                method: entry.method || 'unknown',
                 staffName: session.email || 'Chủ sân',
                 note: String(entry.note || '').slice(0, 100)
             };
