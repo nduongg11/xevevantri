@@ -1138,7 +1138,29 @@
             if (owed) alerts += `<div class="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-xs text-cyan-200">🥤 Còn <b>${owed}</b> chai thắng được chưa phát cho người thắng.</div>`;
             if (low.length) alerts += `<div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">📦 Sắp hết hàng: ${low.map(w => `<b>${esc(w.name)}</b> (${stockOf(w)})`).join(', ')}</div>`;
             document.getElementById('dashAlerts').innerHTML = alerts;
-            document.getElementById('dashHourlyChart').innerHTML = ['06:00-09:00', '17:00-19:30', '19:30-22:00'].map((l, i) => `<div class="flex justify-between"><span>${l}</span><b class="text-[#2dd4bf]">${[70, 90, 100][i]}%</b></div>`).join('');
+            // Dashboard: tỷ lệ THỜI LƯỢNG ĐẶT SÂN hôm nay, tính từ booking thực tế.
+            // Không dùng phần trăm mẫu và không gọi đây là thời gian sử dụng thực tế.
+            const dashToday = dayKeyOf(Date.now());
+            const dashWindows = [
+                { label: '06:00–09:00', start: 360, end: 540 },
+                { label: '17:00–19:30', start: 1020, end: 1170 },
+                { label: '19:30–22:00', start: 1170, end: 1320 }
+            ];
+            const dashCourtCount = Math.max(1, (state.courts || []).length);
+            const dashBookingRows = (state.bookings || []).filter(b => b && b.status !== 'cancelled' && String(b.date || '') === dashToday);
+            document.getElementById('dashHourlyChart').innerHTML = dashWindows.map(w => {
+                let bookedMinutes = 0;
+                dashBookingRows.forEach(b => {
+                    const [sh, sm] = String(b.start || '').split(':').map(Number);
+                    const [eh, em] = String(b.end || '').split(':').map(Number);
+                    if (![sh, sm, eh, em].every(Number.isFinite)) return;
+                    const start = sh * 60 + sm, end = eh * 60 + em;
+                    bookedMinutes += Math.max(0, Math.min(end, w.end) - Math.max(start, w.start));
+                });
+                const totalMinutes = dashCourtCount * (w.end - w.start);
+                const pct = Math.max(0, Math.min(100, Math.round(bookedMinutes / totalMinutes * 100)));
+                return `<div class="flex justify-between"><span>${w.label}</span><b class="text-[#2dd4bf]">${pct}% đặt sân</b></div>`;
+            }).join('') + '<p class="text-[10px] text-slate-500 mt-1">Tính theo lịch đặt sân hôm nay; không đại diện thời gian sử dụng thực tế/check-in.</p>';
             document.getElementById('dashSummaryBars').innerHTML = `<p>Đã thu: <b class="text-emerald-400">${fmtMoney(paid)}</b> • Chưa thu: <b class="text-amber-300">${fmtMoney(unpaid)}</b></p>`;
         }
 

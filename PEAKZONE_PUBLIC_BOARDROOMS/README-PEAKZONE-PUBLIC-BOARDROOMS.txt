@@ -66,3 +66,9 @@ GIỚI HẠN CẦN BIẾT
 - Cờ vua hỗ trợ nhập thành, bắt tốt qua đường, phong cấp, chiếu/chiếu hết, hết nước đi, luật hòa 50/75 nước, lặp vị trí 3/5 lần và thiếu lực lượng.
 - Cờ tướng hỗ trợ luật đi quân, cung, sông, cản mắt tượng/chân mã, pháo, hai tướng đối mặt, chiếu bí/hết nước đi và phát hiện chu kỳ lặp chiếu. Các trường hợp lặp đuổi phức tạp theo điều lệ giải đấu chính thức vẫn cần trọng tài/logic adjudication chuyên sâu.
 - Chưa thể xác nhận vận hành thực tế trên Supabase của tài khoản này từ môi trường sửa mã. Cần chạy SQL32, deploy Edge Function, thêm TURN secrets và thử trên hai thiết bị trước khi mở công khai. Cú pháp SQL đã được rà soát cấu trúc, nhưng chưa được thực thi trên một PostgreSQL/Supabase database thật.
+
+
+CAP NHAT MOI NHAT - TRA DA VAN TRI
+- Dung database/36_peakzone_trada_vantri_21h_chat_images.sql de ap dung moc giao luu 21:00 va gui anh chat.
+- Deploy lai pz-auto-dispatch va quick-pz-auto-dispatch.
+- Xem HUONG_DAN_CAP_NHAT_TRADA_VAN_TRI_21H.txt.

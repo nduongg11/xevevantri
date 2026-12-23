@@ -17,6 +17,14 @@ const singles = (t: string) => ['S', 'MS', 'WS'].includes(t);
 const validType = (t: unknown) => ['OPEN', 'OD', 'S', 'MS', 'WS', 'MD', 'WD', 'XD'].includes(str(t)) ? str(t) : 'OD';
 const uid = () => `m_${Date.now().toString(36)}${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}`;
 
+
+function isSocialLoungeTimeVN(): boolean {
+  const hourText = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', hourCycle: 'h23',
+  }).format(new Date());
+  return Number(hourText) >= 21;
+}
+
 function effectiveDupr(p: any) {
   const raw = Number(p?.duprDoubles);
   if (Number.isFinite(raw) && raw >= 2 && raw <= 8) return raw;
@@ -135,6 +143,16 @@ Deno.serve(async (req) => {
     .select('court_code,data,revision').order('court_code');
   if (stateError) return json({ error: stateError.message }, 500);
   const targets = (states || []).filter((row: any) => !requestedCourt || str(row.court_code).toUpperCase() === str(requestedCourt).toUpperCase());
+  if (isSocialLoungeTimeVN()) {
+    const results: any[] = [];
+    for (const row of targets) {
+      const courtCode = str(row.court_code).toUpperCase();
+      const { error } = await supabase.from('pz_lobby_members').update({ ready: false })
+        .eq('court_code', courtCode).is('left_at', null);
+      results.push({ court_code: courtCode, skipped: 'social_lounge_after_21h', ready_reset: !error, error: error?.message });
+    }
+    return json({ ok: true, social_lounge: true, cutoff: '21:00 Asia/Ho_Chi_Minh', results });
+  }
   const summary: any[] = [];
   for (const row of targets) {
     const courtCode = str(row.court_code).toUpperCase();

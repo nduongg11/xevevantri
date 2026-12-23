@@ -9,11 +9,16 @@
   const $ = id => document.getElementById(id);
   const G = window.PZGames;
   const cache = {};                 // MÃ PHÒNG -> danh sách điểm danh
+  const ownerCacheLoaded = new Set(); // các phòng đã tải danh sách bằng token chủ sân
+  let ownerHubOpen = false;
   let me = null;                    // { court, room, phone, sessionId, token, id, ready }
   let channel = null, tab = 'list', joining = false, blockedSession = '';
   let memberView = 'all', ownerView = 'all';
   let cursor = null, pulling = false, noServer = false;
   let chatSending = false, voiceRecorder = null, voiceChunks = [], voiceStream = null;
+  let voiceDraftBlob = null, voiceDraftParts = [], voiceDraftUrl = '', voiceMime = 'audio/webm';
+  let voiceTimer = null, voiceStartedAt = 0;
+  const voiceAssemblies = new Map(), voiceObjectUrls = new Set();
   let muted = new Set();            // id người đang bị KHÓA MÕM trong phòng của tôi
   let ownerMute = { code: '', muted: new Set(), log: [] }, showLog = false;
   const RULES = `<div class="pzl-rules" style="border:1px solid #d9a441;background:#fff4d5;color:#704214;border-radius:16px;padding:14px 16px;margin:12px 0;font-size:14px;line-height:1.55;text-align:left"><b style="color:#a7651d">📢 QUY ĐỊNH PHÒNG ĐIỂM DANH</b><div>Yêu cầu tất cả anh chị em không tổ chức cá cược dưới mọi hình thức trong khuôn viên và các hoạt động của sân.</div></div>`;
@@ -96,6 +101,7 @@
     const rows = await rpc('pz_lobby_list', args);
     if (rows?.status === 'unauthorized') throw new Error('Phiên đọc danh sách sảnh không hợp lệ hoặc đã hết hạn.');
     cache[String(code).toUpperCase()] = Array.isArray(rows) ? rows : [];
+    if (auth?.kind === 'owner') ownerCacheLoaded.add(String(code).toUpperCase());
     const mine = cache[String(code).toUpperCase()].find(e => e.id === me?.id);
     if (mine && Array.isArray(mine.time_slots)) { me.timeSlots = mine.time_slots; keep(); }
     problem = ''; warned = false;
@@ -308,6 +314,7 @@
     const shown = getRoom(selectedRoomId);
     if (shown) await loadMutes(String(shown.code).toUpperCase()).catch(e => console.warn('[PeakZone mute]', e));
     renderOwner();
+    if (ownerHubOpen) renderOwnerLobbyDashboard();
   }
   function renderOwner() {
     const anchor = $('rdPlayersList'); if (!anchor) return;
@@ -389,76 +396,21 @@
   /* ---------- Khách: vào phòng = điểm danh ---------- */
   const saved = () => { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { return null; } };
   const keep = () => { try { me ? localStorage.setItem(STORE, JSON.stringify(me)) : localStorage.removeItem(STORE); } catch (e) {} };
-  const NIGHT_SESSION_STORE = 'pz_xeve_closed_session_v1';
-  let nightClosing = false, nightClosingDone = false, leaveBusy = false, nightNoticeShown = false;
-  function vietnamTimeParts() {
-    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-    const out = {}; parts.forEach(p => { if (p.type === 'hour' || p.type === 'minute') out[p.type] = Number(p.value); });
-    return out;
-  }
-  function afterNightCutoff() { try { const t = vietnamTimeParts(); return t.hour >= 23; } catch (_) { return new Date().getHours() >= 23; } }
-  function nightSessionMarked(s = session) {
-    try { return !!s?.sessionId && localStorage.getItem(NIGHT_SESSION_STORE) === String(s.sessionId); } catch (_) { return false; }
-  }
-  function nightReadOnly(s = session) { return s?.role === 'guest' && (afterNightCutoff() || nightSessionMarked(s)); }
-  function markNightSession(s = session) { try { if (s?.sessionId) localStorage.setItem(NIGHT_SESSION_STORE, String(s.sessionId)); } catch (_) {} window.PZ_XEVE_READONLY = true; }
-  window.PZIsXeveReadOnly = () => nightReadOnly();
-  window.PZ_XEVE_READONLY = nightReadOnly();
-  function showNightReadOnlyBanner() {
-    if (!nightReadOnly()) return;
-    const home = $('guestHomeCard'); if (!home) return;
-    let banner = $('pzNightReadOnlyBanner');
-    if (!banner) { banner = document.createElement('div'); banner.id = 'pzNightReadOnlyBanner'; banner.style.cssText = 'margin:10px 0;padding:13px 15px;border:1px solid #f59e0b;border-radius:13px;background:#422006;color:#fff7ed;font-weight:700;line-height:1.5'; home.prepend(banner); }
-    banner.textContent = '🌙 Phòng xé vé đã tự động đóng lúc 23:00. Bạn vẫn có thể xem trang khách, bảng xếp hạng và lịch sử; các thao tác vào hàng chờ hoặc thi đấu đã khóa.';
-  }
-  async function refreshBeforeExitSafe() {
+  function pzVietnamTime() {
     try {
-      if (typeof refreshBeforeGuestWrite === 'function') {
-        await Promise.race([refreshBeforeGuestWrite(), new Promise(resolve => setTimeout(resolve, 2200))]);
-      }
-    } catch (e) { console.warn('[PeakZone lobby] refresh before exit', e); }
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Ho_Chi_Minh', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date());
+      const v = {}; parts.forEach(p => { if (p.type === 'hour' || p.type === 'minute') v[p.type] = Number(p.value); });
+      return v;
+    } catch (_) { const d = new Date(); return { hour:d.getHours(), minute:d.getMinutes() }; }
   }
-  async function closeRoomForNight() {
-    const s = session;
-    if (s?.role !== 'guest' || !(afterNightCutoff() || nightSessionMarked(s))) return false;
-    if (nightClosingDone || nightClosing) return true;
-    nightClosing = true;
-    try {
-      markNightSession(s);
-      await refreshBeforeExitSafe();
-      const phone = dg(s.phone), roomId = s.roomId || (state.rooms || []).find(r => String(r.code || '').toUpperCase() === String(s.roomCode || '').toUpperCase())?.id;
-      const player = (state.players || []).find(p => p && p.roomId === roomId && dg(p.phone) === phone && !p.left);
-      if (player) {
-        player.left = true;
-        player.queueReady = false;
-        player.queueReadyAt = 0;
-        player.nightClosedAt = player.nightClosedAt || Date.now();
-        if (typeof saveState === 'function') saveState();
-      }
-      if (me) drop(true);
-      else {
-        const staleToken = saved()?.token;
-        if (staleToken && sbClient) rpc('pz_lobby_leave', { p_token: staleToken }).catch(e => console.warn('[PeakZone lobby] release stale night token', e));
-        try { localStorage.removeItem(STORE); } catch (_) {}
-        hangUp();
-        try { window.PZBoardRooms?.leaveActive?.({ silent: true, reason: '23h-cutoff' }); } catch (_) {}
-      }
-      if ($('pzl')) $('pzl').hidden = true;
-      if ($('pzlFab')) $('pzlFab').hidden = true;
-      window.PZ_XEVE_READONLY = true;
-      try { if (typeof renderAll === 'function') renderAll(); else if (typeof window.renderGuestHomeCard === 'function') window.renderGuestHomeCard(); } catch (_) {}
-      showNightReadOnlyBanner();
-      if (!nightNoticeShown) { nightNoticeShown = true; try { toast('Đã 23:00: phòng xé vé tự động đóng. Trang khách vẫn ở chế độ chỉ xem.', 'info'); } catch (_) {} }
-      nightClosingDone = true;
-      return true;
-    } finally { nightClosing = false; }
-  }
+  function pzSocialMode() { return pzVietnamTime().hour >= 21; }
+  function pzSocialOnlySession() { return pzSocialMode(); }
+  window.PZIsXeveSocialMode = pzSocialMode;
   const isMine = (m, s) => m && !!s?.sessionId && m.sessionId === s.sessionId && m.court === s.courtCode && m.room === s.roomCode && m.phone === dg(s.phone);
   const REFUSED = { full: 'Phòng đã đủ slot, chưa thể điểm danh.', locked: 'Phòng đang khóa, không nhận thêm khách.', kicked: 'Bạn đã bị chủ sân mời ra khỏi phòng này.', no_room: 'Không tìm thấy phòng.', bad_phone: 'Số điện thoại không hợp lệ.' };
 
   async function join() {
     const s = session;
-    if (s?.role === 'guest' && nightReadOnly(s)) { await closeRoomForNight(); return; }
     if (joining || s.role !== 'guest' || !s.roomCode || !s.courtCode || !sbClient) return;
     const key = s.sessionId + '|' + s.roomCode;
     if (blockedSession === key) return;
@@ -471,23 +423,20 @@
         const p = await rpc('pz_lobby_ping', { p_token: old.token });
         if (p.status === 'ok') {
           const allowed = roomTimeSlots(room);
-          let selected = Array.isArray(old.timeSlots) ? old.timeSlots.filter(x => allowed.includes(x)) : null;
-          if (!selected || !selected.length) selected = await chooseTimeSlots(room, null);
-          if (!selected) return;
-          const upd = await rpc('pz_lobby_set_time_slots', { p_token: old.token, p_time_slots: selected });
-          if (upd.status !== 'ok') throw new Error('Không lưu được khung giờ điểm danh.');
-          me = Object.assign(old, { ready: p.ready, timeSlots: selected }); keep(); return await enter();
+          // Phiên đã điểm danh còn hiệu lực: mở lại sảnh, không bắt điểm danh/chọn giờ lần nữa.
+          // Khách muốn đổi lịch sẽ dùng nút "Sửa giờ của tôi" bên trong sảnh.
+          const selected = pzSocialMode() ? [] : (Array.isArray(old.timeSlots) ? old.timeSlots.filter(x => allowed.includes(x)) : []);
+          me = Object.assign(old, { ready: pzSocialMode() ? false : !!p.ready, timeSlots: selected, social: pzSocialMode() || !!p.social }); keep(); return await enter();
         }
       }
-      const selected = await chooseTimeSlots(room, old?.timeSlots);
+      const selected = pzSocialMode() ? [] : await chooseTimeSlots(room, old?.timeSlots);
       if (!selected) return;
       const res = await rpc('pz_lobby_join', { p_court: s.courtCode, p_room: s.roomCode, p_phone: dg(s.phone), p_name: s.name || '', p_session_id: s.sessionId, p_time_slots: selected });
-      if (res.status === 'closed') { markNightSession(s); await closeRoomForNight(); return; }
       if (res.status !== 'ok') {
         blockedSession = key; toast(REFUSED[res.status] || 'Không điểm danh được.', 'error');
         clearPersistentGuestSession(); logout(true); return;
       }
-      me = { court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId, token: res.token, id: res.id, ready: res.ready, timeSlots: selected };
+      me = { court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId, token: res.token, id: res.id, ready: pzSocialMode() ? false : !!res.ready, timeSlots: selected, social: pzSocialMode() || !!res.social };
       keep(); await enter();
     } catch (e) { fail(e); } finally { joining = false; }
   }
@@ -502,24 +451,26 @@
     if (!me) return;
     await fetchList(me.court, me.room, { kind: 'member', token: me.token });
     renderPanel();
-    showNightReadOnlyBanner();
   }
   function drop(tellServer) {
     if (!me) return;
     const token = me.token;
     try { const pending = window.PZBoardRooms?.leaveActive?.({ silent: true, reason: 'lobby-exit' }); if (pending?.catch) pending.catch(() => {}); } catch (_) {}
+    if(voiceRecorder?.state==='recording'){try{voiceRecorder.stop();}catch(_){}}
+    if(voiceTimer){clearInterval(voiceTimer);voiceTimer=null;}
+    voiceStream?.getTracks().forEach(t=>t.stop());voiceStream=null;voiceRecorder=null;voiceChunks=[];
+    if(voiceDraftUrl){URL.revokeObjectURL(voiceDraftUrl);voiceDraftUrl='';}voiceDraftBlob=null;voiceDraftParts=[];
+    for(const url of voiceObjectUrls){URL.revokeObjectURL(url);}voiceObjectUrls.clear();voiceAssemblies.clear();
     hangUp();
     if (tellServer) rpc('pz_lobby_leave', { p_token: token }).catch(fail);
     if (channel) { sbClient.removeChannel(channel); channel = null; }
-    me = null; keep(); chats.length = 0; cursor = null; muted = new Set(); game = null; invite = null;
+    me = null; keep(); chats.length = 0; cursor = null; muted = new Set(); game = null; invite = null; if($('pzlVoicePreview')){$('pzlVoicePreview').hidden=true;$('pzlVoicePreview').innerHTML='';}
     if ($('pzl')) $('pzl').hidden = true;
   }
   async function guestTick() {
-    if (session?.role === 'guest' && nightReadOnly()) { await closeRoomForNight(); return; }
     if (!me) return join();
     if (!isMine(me, session)) return drop(true);
     const p = await rpc('pz_lobby_ping', { p_token: me.token });
-    if (p.status === 'closed') { markNightSession(session); await closeRoomForNight(); return; }
     if (p.status === 'kicked') { drop(false); toast(REFUSED.kicked, 'error'); clearPersistentGuestSession(); logout(true); return; }
     if (p.status === 'gone') {      // hết hạn giữ slot, hoặc SĐT này vừa vào từ thiết bị khác
       const other = (await fetchList(me.court, me.room, { kind: 'member', token: me.token })).some(e => dg(e.phone) === me.phone && e.online);
@@ -527,18 +478,19 @@
       if (other) { toast('SĐT này đang điểm danh trên thiết bị khác.', 'error'); clearPersistentGuestSession(); logout(true); }
       return;
     }
-    me.ready = p.ready;
+    me.ready = pzSocialOnlySession() || p.social ? false : !!p.ready;
+    me.social = !!(pzSocialMode() || p.social);
+    keep();
     await refresh();
   }
   async function editMyTimeSlots() {
-    if (nightReadOnly()) { toast('Sau 23:00 chỉ xem trang khách, không thể sửa khung giờ.', 'info'); return; }
+    if (pzSocialOnlySession()) { toast('Phiên này đang ở chế độ giao lưu; không thể sửa khung giờ điểm danh.', 'info'); return; }
     if (!me) return;
     const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === me.room);
     const selected = await chooseTimeSlots(room, me.timeSlots);
     if (!selected) return;
     try {
       const res = await rpc('pz_lobby_set_time_slots', { p_token: me.token, p_time_slots: selected });
-      if (res.status === 'closed') { markNightSession(session); await closeRoomForNight(); return; }
       if (res.status !== 'ok') throw new Error('Không lưu được khung giờ.');
       me.timeSlots = selected; keep(); await refresh();
       toast('Đã cập nhật khung giờ điểm danh.', 'success');
@@ -549,72 +501,49 @@
   // máy chủ điều phối (hoặc máy chủ sân) tạo hồ sơ người chơi từ đó.
   function ensurePlayer() { renderAll(); }
   async function setReady(on) {
-    if (nightReadOnly()) { await closeRoomForNight(); toast('Phòng xé vé đã đóng lúc 23:00. Bạn chỉ có thể xem trang khách.', 'info'); return; }
+    if (pzSocialOnlySession()) { me.ready = false; me.social = true; keep(); await refresh().catch(fail); toast('Phiên này đang ở chế độ giao lưu; không thể vào hàng chờ xé vé.', 'info'); return; }
     try {
       const r = await rpc('pz_lobby_ready', { p_token: me.token, p_ready: on });
-      if (r.status === 'closed') { markNightSession(session); await closeRoomForNight(); return; }
-      if (r.status === 'ok') { me.ready = on; keep(); if (on) ensurePlayer(); await refresh(); } else await guestTick();
+      if (r.status === 'closed' || r.social) { me.ready = false; me.social = true; keep(); await refresh(); toast('Sảnh đã chuyển sang chế độ giao lưu.', 'info'); }
+      else if (r.status === 'ok') { me.ready = on; keep(); if (on) ensurePlayer(); await refresh(); } else await guestTick();
     } catch (e) { fail(e); }
   }
   // Guest-page control: pause/resume only this member in the existing Lobby queue.
   // It deliberately does not change room.autoDispatch or other members' ready state.
   window.PZLobbyGuestStatus = function () {
-    if (nightReadOnly()) return { active: false, ready: false, roomCode: String(session?.roomCode || '').toUpperCase(), closed: true };
     if (!me || session?.role !== 'guest') return { active: false, ready: false, roomCode: '' };
-    return { active: true, ready: !!me.ready, roomCode: String(me.room || '').toUpperCase() };
+    return { active: true, ready: pzSocialMode() ? false : !!me.ready, social: pzSocialOnlySession(), roomCode: String(me.room || '').toUpperCase() };
   };
   window.PZLobbySetReady = async function (on) {
-    if (nightReadOnly()) { await closeRoomForNight(); return false; }
+    if (pzSocialOnlySession()) { if (me) { me.ready = false; me.social = true; keep(); } return false; }
     if (!me || session?.role !== 'guest') return false;
     const target = !!on;
     if (!!me.ready === target) return true;
     await setReady(target);
     return !!me && !!me.ready === target;
   };
+  // Data-only refresh for pull-to-refresh. It fetches the current lobby list but
+  // deliberately does not ping/replace the guest token or clear the login session.
+  window.PZLobbyRefresh = async function () {
+    if (!me || session?.role !== 'guest') return false;
+    try { await refresh(); return true; }
+    catch (e) { fail(e); return false; }
+  };
   // Scoped auth bridge for the independent public board-room module.
   // It exposes only the short-lived lobby token and public member identity; never phone/session secrets.
   window.PZLobbyBoardAuth = function () {
-    if (nightReadOnly()) return null;
     if (!me || session?.role !== 'guest') return null;
     return { court: String(me.court || '').toUpperCase(), token: me.token, memberId: me.id,
       name: (cache[me.room] || []).find(e => e.id === me.id)?.name || session.name || 'Khách' };
   };
   async function leave() {
-    if (leaveBusy) return;
-    leaveBusy = true;
-    try {
-      await refreshBeforeExitSafe();
-      const s = session || {};
-      const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === String(s.roomCode || me?.room || '').toUpperCase());
-      const p = (state.players || []).find(x => x && x.roomId === (s.roomId || room?.id) && dg(x.phone) === dg(s.phone));
-      if (p && !p.left && typeof window.vtLeave === 'function') {
-        if (typeof busyPlayerIds === 'function' && busyPlayerIds().has(p.id)) {
-          toast('Bạn đang trong trận, hãy kết thúc trận trước khi thoát phòng.', 'error');
-          return;
-        }
-        if ($('pzl')) $('pzl').hidden = true;
-        await window.vtLeave();
-        return;
-      }
-      const message = p?.left
-        ? 'Bạn đã rời hàng chờ xé vé. Bạn có muốn thoát hẳn phiên khách không?'
-        : 'Thoát phòng và nhường slot?';
-      if (!confirm(message)) return;
-      const token = me?.token;
-      if (token && sbClient) {
-        const result = await rpc('pz_lobby_leave', { p_token: token });
-        if (result?.status && !['ok','gone','closed'].includes(result.status)) throw new Error('Máy chủ chưa xác nhận thoát phòng.');
-      }
-      if (me) drop(false);
-      try { clearPersistentGuestSession(); } catch (_) {}
-      try { if (typeof logout === 'function') logout(true); } catch (e) { console.warn('[PeakZone lobby] logout after exit', e); }
-      try { toast('Đã thoát phòng.', 'success'); } catch (_) {}
-    } catch (e) {
-      console.error('[PeakZone lobby] leave failed', e);
-      try { toast('Không thoát được phòng: ' + String(e?.message || 'lỗi kết nối'), 'error'); } catch (_) {}
-    } finally { leaveBusy = false; }
+    await refreshBeforeGuestWrite();         // lấy trạng thái trận mới nhất trước khi cho thoát
+    const room = state.rooms.find(r => String(r.code).toUpperCase() === me.room);
+    const p = room && state.players.find(x => x.roomId === room.id && !x.left && dg(x.phone) === me.phone);
+    if (p) { $('pzl').hidden = true; return window.vtLeave(); }   // có vé/nợ: dùng luồng thoát phòng sẵn có
+    if (!confirm('Thoát phòng và nhường slot?')) return;
+    drop(true); clearPersistentGuestSession(); logout(true);
   }
-  window.PZGuestExitRoom = leave;
   const baseLeave = window.vtLeave;
   if (baseLeave) {
     window.vtLeave = async function () {
@@ -650,12 +579,14 @@
     const mine = me.token;
     try {
       const res = await rpc('pz_room_pull', { p_token: mine, p_after: cursor });
-      if (res?.status === 'closed') { markNightSession(session); await closeRoomForNight(); return; }
       if (!me || me.token !== mine || res.status !== 'ok') return;
       const history = cursor === null;
       cursor = res.cursor;
       applyMuted(res.muted);          // áp khóa trước khi xử lý tín hiệu video
-      if (history) chats.length = 0;
+      if (history) {
+        chats.splice(0,chats.length); voiceAssemblies.clear();
+        for(const url of voiceObjectUrls){URL.revokeObjectURL(url);} voiceObjectUrls.clear();
+      }
       for (const ev of res.events) {
         if (ev.event === 'chat') addChat(ev.payload);
         else await onRtc(ev.payload).catch(e => console.warn('[PeakZone call]', e));
@@ -694,24 +625,207 @@
 
   /* ---------- Chat ---------- */
   const chats = [];
+  function voiceAssemblyKey(m) { return String(m.from || '') + ':' + String(m.voiceId || ''); }
+  function dataUrlBlob(dataUrl, mime) {
+    const comma=String(dataUrl||'').indexOf(','); if(comma<0)throw new Error('Invalid audio chunk');
+    const raw=atob(String(dataUrl).slice(comma+1)); const bytes=new Uint8Array(raw.length);
+    for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+    return new Blob([bytes],{type:mime||String(dataUrl).slice(5,String(dataUrl).indexOf(';'))||'audio/webm'});
+  }
+  function addCompletedVoice(a) {
+    if(!a || !a.done || !Number.isFinite(a.total) || a.total<1) return;
+    if(a.parts.length!==a.total || a.parts.some(x=>!x)) return;
+    try {
+      const parts=a.parts.map(x=>dataUrlBlob(x,a.mime));
+      const blob=new Blob(parts,{type:a.mime||'audio/webm'});
+      const url=URL.createObjectURL(blob); voiceObjectUrls.add(url);
+      chats.push({messageId:a.messageId || '',sentAt:a.sentAt || Date.now(),name:a.name,text:'',audioUrl:url,from:a.from,voice:true,recalled:false});
+      voiceAssemblies.delete(a.key);
+      if(chats.length>200) { const old=chats.shift(); if(old.audioUrl){URL.revokeObjectURL(old.audioUrl);voiceObjectUrls.delete(old.audioUrl);} }
+      renderChat(); if(tab!=='chat')$('pzlTab-chat')?.classList.add('new');
+    } catch(e) { console.warn('[PeakZone voice assembly]',e); }
+  }
+  const recalledChatIds = new Set();
+  function chatMillis(v) { const n = Number(v); if (Number.isFinite(n) && n > 0) return n; const p = Date.parse(v || ''); return Number.isFinite(p) ? p : Date.now(); }
+  function chatDateKey(v) { return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(chatMillis(v))); }
+  function chatDateLabel(v) {
+    const d = new Date(chatMillis(v)), now = new Date();
+    const key = chatDateKey(v), today = chatDateKey(Date.now()), yesterday = chatDateKey(Date.now()-86400000);
+    if (key === today) return 'Hôm nay'; if (key === yesterday) return 'Hôm qua';
+    return new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit',year:'numeric'}).format(d);
+  }
+  function chatTimeLabel(v) { return new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(chatMillis(v))); }
+  function chatInitial(name) { return String(name || 'K').trim().split(/\s+/).slice(-2).map(x=>x[0]||'').join('').toUpperCase() || 'K'; }
   function addChat(m) {
+    if (m.kind === 'recall') {
+      const target = String(m.targetMessageId || ''); if (!target) return;
+      recalledChatIds.add(target);
+      const old = chats.find(x => x.messageId === target);
+      if (old) { old.recalled = true; old.text = ''; old.audio = ''; old.imageData = ''; if (old.audioUrl) { URL.revokeObjectURL(old.audioUrl); voiceObjectUrls.delete(old.audioUrl); old.audioUrl = ''; } }
+      renderChat(); return;
+    }
+    if(m.kind==='voice_chunk') {
+      const key=voiceAssemblyKey(m), total=Number(m.total), index=Number(m.index);
+      if(!m.voiceId || !Number.isInteger(total)||total<1||total>50000||!Number.isInteger(index)||index<0||index>=total||typeof m.audio!=='string'||!m.audio.startsWith('data:audio/'))return;
+      let a=voiceAssemblies.get(key); if(!a){a={key,from:m.from,name:String(m.name||'Khách'),total,mime:m.mime||'audio/webm',parts:new Array(total),done:false};voiceAssemblies.set(key,a);}
+      if(a.total!==total)return; a.parts[index]=m.audio; addCompletedVoice(a); return;
+    }
+    if(m.kind==='voice_done') {
+      const key=voiceAssemblyKey(m); let a=voiceAssemblies.get(key);
+      if(!a){a={key,from:m.from,name:String(m.name||'Khách'),total:Number(m.total),mime:m.mime||'audio/webm',parts:new Array(Number(m.total)),done:true};voiceAssemblies.set(key,a);}
+      a.messageId=m.messageId || a.messageId || ''; a.sentAt=m.sentAt || a.sentAt || Date.now();
+      a.done=true; a.total=Number(m.total)||a.total; addCompletedVoice(a); return;
+    }
     const audio = typeof m.audio === 'string' && m.audio.startsWith('data:audio/') && m.audio.length <= 500000 ? m.audio : '';
-    chats.push({ name: String(m.name || '').slice(0, 60), text: String(m.text || '').slice(0, 500), audio, from: m.from });
-    if (chats.length > 200) chats.shift();
+    const imageData = typeof m.imageData === 'string' && /^data:image\/(?:webp|jpeg|png);base64,/i.test(m.imageData) && m.imageData.length <= 380000 ? m.imageData : '';
+    const messageId = String(m.messageId || '');
+    chats.push({ messageId, sentAt: m.sentAt || Date.now(), name: String(m.name || 'Khách').slice(0, 60), text: String(m.text || '').slice(0, 500), audio, imageData, from: m.from, recalled: recalledChatIds.has(messageId) });
+    if (chats.length > 200) { const old=chats.shift(); if(old.audioUrl){URL.revokeObjectURL(old.audioUrl);voiceObjectUrls.delete(old.audioUrl);} }
     renderChat();
     if (tab !== 'chat') $('pzlTab-chat')?.classList.add('new');
   }
   function renderChat() {
     const box = $('pzlLog'); if (!box || !me) return;
-    box.innerHTML = chats.map(m => `<p class="${m.from === me.id ? 'mine' : ''}"><b>${h(m.name)}</b> ${m.audio ? `<audio controls preload="none" src="${m.audio}"></audio>` : h(m.text)}</p>`).join('') || '<p>Chưa có tin nhắn.</p>';
+    const live = $('pzlChatLive'), subtitle = $('pzlChatSubtitle');
+    const onlineCount = (cache[me.room] || []).filter(e => e && (e.online === true || e.online === 1 || e.online === 'true' || e.online === 't')).length;
+    if (live) live.textContent = onlineCount ? `${onlineCount} đang online` : 'Đang kết nối';
+    if (subtitle) subtitle.textContent = onlineCount ? `${onlineCount} thành viên đang hoạt động trong sảnh` : 'Trò chuyện cùng thành viên trong sảnh';
+    let lastDay = '';
+    box.innerHTML = chats.map(m => {
+      const day = chatDateKey(m.sentAt); let divider = '';
+      if (day !== lastDay) { divider = `<div class="pzl-chat-day"><span>${h(chatDateLabel(m.sentAt))}</span></div>`; lastDay = day; }
+      const mine = m.from === me.id, ownClass = mine ? ' mine' : '';
+      const body = m.recalled ? '<div class="pzl-chat-recalled">↶ Tin nhắn đã thu hồi</div>'
+        : (m.imageData ? `<img class="pzl-chat-image" src="${h(m.imageData)}" alt="Ảnh được gửi trong chat" loading="lazy">`
+        : m.audioUrl ? `<audio controls preload="metadata" src="${m.audioUrl}"></audio>`
+        : m.audio ? `<audio controls preload="none" src="${m.audio}"></audio>`
+        : `<div class="pzl-chat-text">${h(m.text)}</div>`);
+      const canRecall = mine && !!m.messageId && !m.recalled;
+      return `${divider}<article class="pzl-chat-row${ownClass}">${!mine ? `<div class="pzl-chat-avatar" aria-hidden="true">${h(chatInitial(m.name))}</div>` : ''}<div class="pzl-chat-body">${!mine ? `<div class="pzl-chat-sender">${h(m.name)}</div>` : ''}<div class="pzl-chat-bubble">${body}<div class="pzl-chat-time">${h(chatTimeLabel(m.sentAt))}</div></div>${canRecall ? `<button class="pzl-chat-recall" type="button" data-chat-recall="${h(m.messageId)}">Thu hồi</button>` : ''}</div></article>`;
+    }).join('') || '<div class="pzl-chat-empty"><span>👋</span><b>Chưa có tin nhắn</b><small>Hãy gửi lời chào đầu tiên trong sảnh.</small></div>';
     box.scrollTop = box.scrollHeight;
   }
+  async function recallChatMessage(messageId) {
+    const msg = chats.find(x => x.messageId === messageId);
+    if (!msg || msg.from !== me?.id || msg.recalled) return;
+    if (!confirm('Thu hồi tin nhắn này với tất cả thành viên trong sảnh?')) return;
+    try {
+      const result = await rpc('pz_room_send', { p_token: me.token, p_event: 'chat', p_payload: { kind:'recall', targetMessageId:messageId } });
+      if (result?.status === 'ok') { await pull(); toast('Đã thu hồi tin nhắn.', 'success'); }
+      else toast(result?.status === 'recall_denied' ? 'Không thể thu hồi tin nhắn này.' : 'Chưa thu hồi được tin nhắn.', 'error');
+    } catch (e) { toast('Không thu hồi được tin nhắn: ' + (e?.message || 'lỗi kết nối'), 'error'); }
+  }
+  function renderVoicePreview() {
+    const box=$('pzlVoicePreview'); if(!box)return;
+    if(!voiceDraftBlob){box.hidden=true;box.innerHTML='';return;}
+    if(!voiceDraftUrl)voiceDraftUrl=URL.createObjectURL(voiceDraftBlob);
+    box.hidden=false;
+    box.innerHTML=`<div class="pzl-voice-preview-card"><b>🎧 Nghe lại tin thoại trước khi gửi</b><audio controls preload="metadata" src="${voiceDraftUrl}"></audio><div><button type="button" data-voice-send class="go">Gửi tin thoại</button><button type="button" data-voice-retake>Ghi lại</button><button type="button" data-voice-cancel class="bad">Hủy</button></div><small>Tin thoại chỉ được gửi sau khi bạn bấm “Gửi tin thoại”.</small></div>`;
+  }
+  function clearVoiceDraft(){if(voiceDraftUrl){URL.revokeObjectURL(voiceDraftUrl);voiceDraftUrl='';}voiceDraftBlob=null;voiceDraftParts=[];renderVoicePreview();}
+  function blobToDataUrl(blob){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result||''));r.onerror=reject;r.readAsDataURL(blob);});}
+  async function sendVoiceDraft(){
+    if(!me||!voiceDraftParts.length||chatSending||imMuted())return;
+    const parts=voiceDraftParts.filter(x=>x&&x.size>0);if(!parts.length)return toast('Không có dữ liệu ghi âm.','error');
+    const voiceId=(window.crypto?.randomUUID?.()||('voice_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)));
+    chatSending=true;const btn=$('pzlVoice');if(btn)btn.disabled=true;
+    const preview=$('pzlVoicePreview'); if(preview)preview.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try{
+      for(let i=0;i<parts.length;i++){
+        const audio=await blobToDataUrl(parts[i]);
+        if(audio.length>450000)throw new Error('Một đoạn ghi âm quá lớn. Hãy ghi lại ở môi trường yên tĩnh hoặc giảm thời lượng mỗi lần.');
+        const ok=await post('chat',{kind:'voice_chunk',voiceId,index:i,total:parts.length,mime:voiceMime,audio});
+        if(!ok)throw new Error('Máy chủ từ chối một đoạn ghi âm.');
+        if(preview){const status=preview.querySelector('small');if(status)status.textContent=`Đang gửi đoạn ${i+1}/${parts.length}…`;}
+      }
+      const done=await post('chat',{kind:'voice_done',voiceId,total:parts.length,mime:voiceMime});
+      if(!done)throw new Error('Không xác nhận được tin thoại hoàn chỉnh.');
+      clearVoiceDraft();await pull();toast('Đã gửi tin thoại.','success');
+    }catch(e){console.warn('[PeakZone voice send]',e);toast(e?.message||'Không gửi được tin thoại.','error');if(preview)preview.querySelectorAll('button').forEach(b=>b.disabled=false);}
+    finally{chatSending=false;if(btn)btn.disabled=imMuted();if(btn)btn.textContent='🎤 Ghi voice';}
+  }
+  function finishVoiceRecording(){
+    if(voiceTimer){clearInterval(voiceTimer);voiceTimer=null;}
+    const rec=voiceRecorder; if(!rec)return;
+    if(rec.state==='recording')rec.stop();
+  }
+  async function startVoiceMessage() {
+    if (!me || chatSending || imMuted() || voiceRecorder?.state==='recording') return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Trình duyệt này chưa hỗ trợ ghi âm.', 'error');
+    clearVoiceDraft();
+    try {
+      voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceChunks = [];
+      voiceRecorder = new MediaRecorder(voiceStream);
+      voiceMime=voiceRecorder.mimeType||'audio/webm';
+      voiceRecorder.ondataavailable = e => { if (e.data?.size) voiceChunks.push(e.data); };
+      voiceRecorder.onerror=()=>toast('Có lỗi trong lúc ghi âm. Hãy thử lại.','error');
+      voiceRecorder.onstop = () => {
+        try {
+          const parts=voiceChunks.filter(x=>x&&x.size>0);
+          const blob = new Blob(parts, { type: voiceMime || 'audio/webm' });
+          if (!blob.size) {toast('Không thu được âm thanh.','error');return;}
+          voiceDraftParts=parts.slice(); voiceDraftBlob=blob; renderVoicePreview();
+          if($('pzlVoice'))$('pzlVoice').textContent='🎤 Ghi lại';
+        } catch (e) { toast('Không tạo được bản nghe thử.','error'); }
+        finally { voiceStream?.getTracks().forEach(t => t.stop()); voiceStream = null; voiceRecorder = null; voiceChunks = []; }
+      };
+      voiceRecorder.start(2000); // chia thành đoạn nhỏ để gửi; không tự dừng sau 10 giây
+      voiceStartedAt=Date.now();
+      const btn=$('pzlVoice'); if(btn)btn.textContent='⏹ Dừng ghi âm';
+      if(voiceTimer)clearInterval(voiceTimer);
+      voiceTimer=setInterval(()=>{const b=$('pzlVoice');if(b&&voiceRecorder?.state==='recording'){const sec=Math.floor((Date.now()-voiceStartedAt)/1000);b.textContent=`⏹ Dừng (${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')})`; }},500);
+    } catch (e) { voiceStream?.getTracks().forEach(t => t.stop()); voiceStream = null; toast('Không mở được micro. Hãy cấp quyền cho trang.', 'error'); }
+  }
+  async function prepareChatImage(file) {
+    if (!file || !String(file.type || '').startsWith('image/')) throw new Error('Chọn một tệp ảnh hợp lệ.');
+    if (file.size > 12 * 1024 * 1024) throw new Error('Ảnh gốc quá lớn (tối đa 12 MB).');
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image(); el.onload = () => resolve(el); el.onerror = () => reject(new Error('Trình duyệt không đọc được ảnh này.')); el.src = url;
+      });
+      let scale = Math.min(1, 1280 / img.naturalWidth, 1280 / img.naturalHeight);
+      const canvas = document.createElement('canvas');
+      let blob = null;
+      for (const attempt of [{max:1280,quality:0.76},{max:1024,quality:0.68},{max:850,quality:0.62}]) {
+        scale = Math.min(1, attempt.max / img.naturalWidth, attempt.max / img.naturalHeight);
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext('2d', { alpha:false });
+        if (!ctx) throw new Error('Không thể xử lý ảnh trên trình duyệt này.');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', attempt.quality));
+        if (!blob) blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', attempt.quality));
+        if (blob && blob.size <= 250000) break;
+      }
+      if (!blob || blob.size > 275000) throw new Error('Ảnh vẫn quá lớn sau khi nén. Hãy chọn ảnh khác.');
+      const imageData = await blobToDataUrl(blob);
+      if (imageData.length > 380000) throw new Error('Ảnh vượt giới hạn gửi của sảnh. Hãy chọn ảnh nhỏ hơn.');
+      const inferredMime = imageData.match(/^data:(image\/(?:webp|jpeg|png));base64,/i)?.[1] || blob.type || 'image/jpeg';
+      return { kind:'image', mime:inferredMime, imageData };
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function sendChatImage(file) {
+    if (!me || chatSending || imMuted()) return;
+    const pick = $('pzlImagePick'); if (pick) pick.disabled = true;
+    try {
+      const payload = await prepareChatImage(file);
+      const ok = await sendChatPayload(payload);
+      if (ok) toast('Đã gửi ảnh vào Trà đá Vân Trì.', 'success');
+      else toast('Chưa gửi được ảnh. Hãy thử lại.', 'error');
+    } catch (e) { toast(e?.message || 'Không gửi được ảnh.', 'error'); }
+    finally { if (pick) pick.disabled = imMuted(); const input = $('pzlImageFile'); if (input) input.value = ''; }
+  }
+
   async function sendChatPayload(payload) {
     if (chatSending || !me || imMuted()) return false;
     chatSending = true;
-    const sendBtn = $('pzlSend'), voiceBtn = $('pzlVoice');
+    const sendBtn = $('pzlSend'), voiceBtn = $('pzlVoice'), imageBtn = $('pzlImagePick');
     if (sendBtn) sendBtn.disabled = true;
     if (voiceBtn) voiceBtn.disabled = true;
+    if (imageBtn) imageBtn.disabled = true;
     try {
       const ok = await post('chat', payload);
       if (ok) await pull();
@@ -720,30 +834,8 @@
       chatSending = false;
       if (sendBtn) sendBtn.disabled = imMuted();
       if (voiceBtn) voiceBtn.disabled = imMuted();
+      if (imageBtn) imageBtn.disabled = imMuted();
     }
-  }
-  async function startVoiceMessage() {
-    if (!me || chatSending || imMuted()) return;
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Trình duyệt này chưa hỗ trợ ghi âm.', 'error');
-    try {
-      voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      voiceChunks = [];
-      voiceRecorder = new MediaRecorder(voiceStream);
-      voiceRecorder.ondataavailable = e => { if (e.data?.size) voiceChunks.push(e.data); };
-      voiceRecorder.onstop = async () => {
-        try {
-          const blob = new Blob(voiceChunks, { type: voiceRecorder.mimeType || 'audio/webm' });
-          if (!blob.size) return;
-          if (blob.size > 320000) return toast('Tin thoại quá dài. Vui lòng ghi âm ngắn hơn 10 giây.', 'error');
-          const data = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
-          await sendChatPayload({ kind: 'voice', audio: data });
-        } catch (e) { toast('Không gửi được tin thoại.', 'error'); }
-        finally { voiceStream?.getTracks().forEach(t => t.stop()); voiceStream = null; voiceRecorder = null; voiceChunks = []; if ($('pzlVoice')) $('pzlVoice').textContent = '🎤 Gửi voice'; }
-      };
-      voiceRecorder.start();
-      $('pzlVoice').textContent = '⏹ Dừng & gửi';
-      setTimeout(() => { if (voiceRecorder?.state === 'recording') voiceRecorder.stop(); }, 10000);
-    } catch (e) { voiceStream?.getTracks().forEach(t => t.stop()); voiceStream = null; toast('Không mở được micro. Hãy cấp quyền cho trang.', 'error'); }
   }
 
   /* ---------- Cờ vua / cờ tướng ---------- */
@@ -833,8 +925,8 @@
     const box = $('pzlPane-game');
     if (!game || game.kind !== tab) {
       const foes = (cache[me.room] || []).filter(e => e.id !== me.id && e.online);
-      box.innerHTML = game && !game.over ? `<p>Bạn đang có ván ${KIND[game.kind]}. Kết thúc ván đó trước.</p>`
-        : `<p>Chọn người để mời chơi ${KIND[tab]}:</p>` + (foes.map(e => `<div class="row"><span>${h(e.name)}</span><button data-invite="${h(e.id)}">Mời</button></div>`).join('') || '<p>Chưa có ai khác trong phòng.</p>');
+      box.innerHTML = `<button type="button" class="pzl-board-back" data-board-menu="1">← Danh mục Phòng cờ</button>` + (game && !game.over ? `<p>Bạn đang có ván ${KIND[game.kind]}. Kết thúc ván đó trước.</p>`
+        : `<p>Chọn người để mời chơi ${KIND[tab]}:</p>` + (foes.map(e => `<div class="row"><span>${h(e.name)}</span><button data-invite="${h(e.id)}">Mời</button></div>`).join('') || '<p>Chưa có ai khác trong phòng.</p>'));
       return;
     }
     const g = G[game.kind], W = g.W, mine = game.white ? 'w' : 'b';
@@ -872,7 +964,7 @@
     const status = game.over ? `${game.over.why}: ${!game.over.winner ? 'hòa' : game.over.winner === mine ? 'bạn thắng 🎉' : 'bạn thua'}`
       : game.waiting ? `Đang chờ ${game.foeName} nhận lời…` : game.s.turn === mine ? (g.inCheck(game.s, mine) ? 'Bạn đang bị chiếu!' : 'Đến lượt bạn') : `Lượt của ${game.foeName}`;
     const turnLabel = game.over ? 'Ván đấu đã kết thúc' : game.s.turn === mine ? 'Lượt của bạn' : `Lượt của ${h(game.foeName)}`;
-    box.innerHTML = `<div class="pz-game-head"><div><span class="pz-game-kicker">VÂN TRÌ • PHÒNG CỜ</span><h3>${KIND[tab]}</h3><p>Đối thủ: <b>${h(game.foeName)}</b></p></div><button class="pz-game-exit" data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><div class="pz-game-status"><span class="pz-live-dot"></span><b>${h(status)}</b><small>${h(turnLabel)}</small></div><div class="pz-board-frame"><div class="pz-board-caption"><span>Bạn · ${game.white ? 'Quân Trắng/Đỏ' : 'Quân Đen'}</span><span>${h(game.foeName)} · ${game.white ? 'Quân Đen' : 'Quân Trắng/Đỏ'}</span></div>${boardMarkup}</div><p class="pz-game-help">Chạm quân cờ để chọn, sau đó chạm giao điểm muốn đi. Nước đi không hợp lệ sẽ không được chấp nhận.</p>`;
+    box.innerHTML = `<div class="pz-game-head"><div><button type="button" class="pzl-board-back" data-board-menu="1">← Phòng cờ</button><span class="pz-game-kicker">VÂN TRÌ • PHÒNG CỜ</span><h3>${KIND[tab]}</h3><p>Đối thủ: <b>${h(game.foeName)}</b></p></div><button class="pz-game-exit" data-quit="1">${game.over ? 'Ván mới' : 'Xin thua'}</button></div><div class="pz-game-status"><span class="pz-live-dot"></span><b>${h(status)}</b><small>${h(turnLabel)}</small></div><div class="pz-board-frame"><div class="pz-board-caption"><span>Bạn · ${game.white ? 'Quân Trắng/Đỏ' : 'Quân Đen'}</span><span>${h(game.foeName)} · ${game.white ? 'Quân Đen' : 'Quân Trắng/Đỏ'}</span></div>${boardMarkup}</div><p class="pz-game-help">Chạm quân cờ để chọn, sau đó chạm giao điểm muốn đi. Nước đi không hợp lệ sẽ không được chấp nhận.</p>`;
   }
 
   /* ---------- Gọi mic / video (WebRTC, nối trực tiếp giữa các máy) ---------- */
@@ -1016,22 +1108,42 @@
   /* ---------- Màn hình phòng ---------- */
   function show(t) {
     tab = t; pick = -1;
-    const pane = t === 'chess' || t === 'xiangqi' ? 'game' : t;
+    const isGame = t === 'chess' || t === 'xiangqi';
+    const pane = isGame ? 'game' : t;
+    const navTab = isGame ? 'boardrooms' : t;
     ['list', 'game', 'chat', 'call', 'boardrooms'].forEach(p => { const el=$('pzlPane-' + p); if(el) el.hidden = p !== pane; });
-    document.querySelectorAll('#pzl nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-    $('pzlTab-' + t)?.classList.remove('new');
+    document.querySelectorAll('#pzl nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === navTab));
+    $('pzlTab-' + navTab)?.classList.remove('new');
+    if (t === 'boardrooms') {
+      if ($('pzlBoardHub')) $('pzlBoardHub').hidden = false;
+      if ($('pzlPublicBoards')) $('pzlPublicBoards').hidden = true;
+    }
     renderGames();
-    if (t === 'boardrooms') { try { window.PZBoardRooms?.mount?.($('pzlPublicBoards')); } catch (e) { console.warn('[PeakZone board rooms]', e); } }
   }
   function renderPanel() {
     if (!me || !$('pzl')) return;
     const room = state.rooms.find(r => String(r.code).toUpperCase() === me.room);
     const list = cache[me.room] || [];
-    $('pzlTitle').textContent = `Phòng ${me.room} • ${list.length}/${room?.maxSlots ?? '?'} người`;
+    const socialMode = pzSocialOnlySession();
+    $('pzlTitle').textContent = socialMode
+      ? `🍵 Trà đá Vân Trì · Phòng ${me.room}`
+      : `Phòng ${me.room} • ${list.length}/${room?.maxSlots ?? '?'} người`;
     const start = $('pzlStart');
-    start.textContent = me.ready ? '⏸ Tạm dừng, rời hàng chờ' : '🎾 BẮT ĐẦU XÉ VÉ';
-    start.className = me.ready ? 'start on' : 'start';
-    $('pzlHint').textContent = me.ready ? 'Bạn đang trong hàng chờ. Hệ thống sẽ tự ghép trận.' : 'Bạn đã điểm danh và có slot. Chưa bấm bắt đầu thì không bị ghép trận.';
+    start.disabled = socialMode;
+    start.textContent = socialMode ? '🌙 SẢNH GIAO LƯU · ĐÃ DỪNG XÉ VÉ' : (me.ready ? '⏸ Tạm dừng, rời hàng chờ' : '🎾 BẮT ĐẦU XÉ VÉ');
+    start.className = me.ready && !socialMode ? 'start on' : 'start';
+    $('pzlHint').textContent = socialMode
+      ? '🌙 Đã qua 21:00. Trà đá Vân Trì vẫn mở để chat, voice, gọi mic/video và chơi cờ; điểm danh và ghép trận mới đã dừng.'
+      : (me.ready ? 'Bạn đang trong hàng chờ. Hệ thống sẽ tự ghép trận.' : 'Bạn đã điểm danh và có slot. Chưa bấm bắt đầu thì không bị ghép trận.');
+    const checkinState = $('pzlCheckinState');
+    const checkinSlots = $('pzlCheckinSlots');
+    const checkinEdit = $('pzlCheckinEdit');
+    if (checkinState) {
+      checkinState.textContent = socialMode ? 'ĐÃ ĐÓNG ĐIỂM DANH · SẢNH GIAO LƯU ĐANG MỞ' : 'ĐÃ ĐIỂM DANH THÀNH CÔNG';
+      checkinState.className = socialMode ? 'pzl-checkin-state social' : 'pzl-checkin-state';
+    }
+    if (checkinSlots) checkinSlots.textContent = socialMode ? 'Không nhận lượt điểm danh mới sau 21:00.' : (Array.isArray(me.timeSlots) && me.timeSlots.length ? 'Khung giờ đã chọn: ' + me.timeSlots.join(' · ') : 'Phiên đã điểm danh. Bạn không cần điểm danh lại.');
+    if (checkinEdit) { checkinEdit.disabled = socialMode; checkinEdit.textContent = socialMode ? 'Đã đóng sửa giờ' : 'Sửa khung giờ'; }
     const court = room && state.matches.find(m => m.roomId === room.id && [...m.teamA, ...m.teamB].some(id => dg(getPlayer(id)?.phone) === me.phone));
     if (court) $('pzlHint').textContent = `Đến lượt bạn: ra ${court.courtName}!`;
     $('pzlMembers').innerHTML = `<div class="pzl-view"><button type="button" data-member-view="all" class="${memberView === 'all' ? 'on' : ''}">👥 Tất cả</button><button type="button" data-member-view="time" class="${memberView === 'time' ? 'on' : ''}">🕒 Theo khung giờ</button><button type="button" data-member-edit="1">Sửa giờ của tôi</button></div>` + renderMemberRows(list, room, memberView);
@@ -1063,7 +1175,7 @@
 #pzl .bar{background:linear-gradient(110deg,#fff0c6,#ffd5b4);color:#75451c;border:1px solid #e6b875;border-radius:16px;padding:16px 18px;margin:14px 0;box-shadow:0 4px 12px #9a6b2420}
 #pzl .bar button{min-width:90px;background:#11aa91;color:#fff;border:0;border-radius:12px}
 #pzl .bar button:not(.go){background:#b8a0a0;color:#fff}
-#pzl nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:12px 0}
+#pzl nav{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px 0}
 #pzl nav button{background:#e5eafb;color:#172033;border:1px solid #d9e2f3;border-radius:13px;min-height:46px;padding:9px 8px;font-size:14px;line-height:1.25}
 #pzl nav button.on{background:#18bda7;color:#fff;border-color:#18bda7}
 #pzl main{padding:8px 0 24px}
@@ -1080,6 +1192,14 @@
 #pzl .row{color:#172033;border-color:#e5e9ef}
 #pzl .row button{background:#e8eefb;color:#24334a}
 #pzl main>section{min-width:0}
+#pzl .pzl-board-hub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 0}
+#pzl .pzl-board-option{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;min-height:112px;padding:17px!important;background:#fff!important;color:#17324b!important;border:1px solid #d8e4ef!important;border-radius:16px!important;text-align:left;box-shadow:0 5px 16px #1e3a5f0d}
+#pzl .pzl-board-option strong{font-size:16px;font-weight:900;color:#17324b}
+#pzl .pzl-board-option small{font-size:12px;font-weight:600;color:#64748b}
+#pzl .pzl-board-option.primary{background:linear-gradient(135deg,#e8f6f2,#fff)!important;border-color:#b9e5d9!important}
+#pzl .pzl-board-back{display:inline-flex;align-items:center;gap:6px;margin:5px 0 12px;padding:9px 13px!important;background:#e8eff8!important;color:#23415c!important;border:1px solid #d2dfec!important;border-radius:11px!important;font-size:12px}
+#pzl #pzlCallBar button{min-height:44px;padding:10px 14px}
+@media(max-width:420px){#pzl .pzl-board-hub{grid-template-columns:1fr}#pzl .pzl-board-option{min-height:82px}}
 @media(max-width:640px){
  #pzl>*{padding-inline:14px}
  #pzl header{align-items:flex-start;flex-wrap:wrap;padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:12px}
@@ -1088,7 +1208,7 @@
  #pzl header span button{flex:1}
  #pzl #pzlHint{font-size:15px;padding:12px}
  #pzl .start{font-size:17px;min-height:58px}
- #pzl nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ #pzl nav{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
  #pzl nav button{font-size:14px;min-height:48px}
  #pzl .pzl-view button{flex:0 0 auto;padding:9px 13px}
  #pzl #pzlMembers>.row{padding:13px 12px}
@@ -1153,25 +1273,93 @@
 #pzl .pzl-queue-number{width:25px;height:25px;flex:0 0 25px;border-radius:50%;display:grid;place-items:center;background:#e4f5ef;color:#147b68;font-weight:900}
 #pzl .pzl-queue-name{font-weight:800;color:#243649}.pzl-queue-name small{display:block;color:#168b79;font-size:11px;font-weight:700}
 #pzl .pzl-queue-empty{color:#64748b;font-size:13px;padding:8px 0}
+#pzlVoicePreview{padding:10px 0}#pzlVoicePreview .pzl-voice-preview-card{display:grid;gap:9px;padding:12px;border:1px solid #0e7490;border-radius:12px;background:#0f2438;color:#fff}
+#pzlVoicePreview audio{width:100%;max-width:100%}#pzlVoicePreview .pzl-voice-preview-card>div{display:flex;gap:8px;flex-wrap:wrap}
+#pzlVoicePreview button{padding:9px 12px;border-radius:9px;font-weight:700}#pzlVoicePreview small{color:#cbd5e1}
+/* PEAKZONE chat: familiar messenger layout, clear bubbles and timestamps */
+#pzl .pzl-checkin-card{margin:12px 0;padding:15px;background:#fff;border:1px solid #cfe1e8;border-radius:16px;box-shadow:0 5px 18px #164e6310;color:#153247}
+#pzl .pzl-checkin-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#pzl .pzl-checkin-top>b{color:#173d58;font-size:14px;font-weight:900;letter-spacing:.02em}
+#pzl .pzl-checkin-guide{margin-top:7px;color:#526577;font-size:12px;line-height:1.5}
+#pzl .pzl-chat-group-avatar{background:linear-gradient(135deg,#d9efff,#e8e2ff);color:#1e4f7a;border:1px solid #c8dced}
+#pzl .pzl-chat-header-title{min-width:0}
+#pzl .pzl-chat-live{padding:5px 8px;border-radius:999px;background:#e2f7ed}
+#pzl .pzl-checkin-state{display:inline-flex;align-items:center;border-radius:999px;padding:5px 10px;background:#d9f7e9;color:#08734d;font-size:10px;font-weight:900}
+#pzl .pzl-checkin-state.social{background:#e1eaff;color:#244c93}
+#pzl .pzl-checkin-slots{margin-top:9px;color:#475569;font-size:13px;line-height:1.55;font-weight:650}
+#pzl .pzl-checkin-edit{margin-top:10px;background:#e8f2ff!important;color:#17436f!important;border:1px solid #c6dcf6!important;border-radius:10px!important;padding:8px 12px!important;font-size:12px}
+#pzl .pzl-checkin-edit:disabled{opacity:.55;cursor:not-allowed}
+#pzl #pzlPane-chat{height:100%;min-height:0;display:flex;flex:1 1 auto;flex-direction:column;gap:0;background:#eaf1f7;border:1px solid #d7e1eb;border-radius:16px;overflow:hidden}
+#pzl .pzl-chat-header{display:flex;align-items:center;gap:10px;padding:11px 13px;background:#fff;border-bottom:1px solid #dce5ed;flex:0 0 auto}
+#pzl .pzl-chat-header-icon{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#e4f2ff;font-size:19px}
+#pzl .pzl-chat-header b{display:block;color:#16324b;font-size:14px;font-weight:900}
+#pzl .pzl-chat-header small{display:block;margin-top:2px;color:#6b7d8e;font-size:11px}
+#pzl .pzl-chat-live{margin-left:auto;color:#0c8b69;font-size:10px;font-weight:900;white-space:nowrap}
+#pzlLog{height:auto;max-height:none;min-height:240px;flex:1 1 auto;overflow:auto;overflow-x:hidden;overflow-wrap:anywhere;padding:14px 11px;background:#eaf1f7;scroll-behavior:smooth}
+#pzlLog p{color:#e2e8f0}
+#pzl .pzl-chat-day{display:flex;justify-content:center;margin:10px 0 14px}
+#pzl .pzl-chat-day span{padding:4px 10px;border-radius:999px;background:#d8e4ee;color:#526577;font-size:10px;font-weight:800}
+#pzl .pzl-chat-row{display:flex;align-items:flex-end;gap:7px;margin:9px 0;max-width:100%}
+#pzl .pzl-chat-row.mine{justify-content:flex-end}
+#pzl .pzl-chat-avatar{width:30px;height:30px;flex:0 0 30px;border-radius:50%;display:grid;place-items:center;background:#d4e5f5;color:#19466d;font-size:10px;font-weight:900;border:1px solid #bdd2e5}
+#pzl .pzl-chat-body{max-width:min(82%,560px);min-width:0;display:flex;flex-direction:column;align-items:flex-start}
+#pzl .pzl-chat-row.mine .pzl-chat-body{align-items:flex-end}
+#pzl .pzl-chat-sender{margin:0 0 3px 8px;color:#51677d;font-size:10px;font-weight:900}
+#pzl .pzl-chat-bubble{max-width:100%;padding:8px 10px 5px;border-radius:14px 14px 14px 4px;background:#fff;color:#1c2d3d;box-shadow:0 1px 2px #20384b16;border:1px solid #e0e8ef;overflow-wrap:anywhere}
+#pzl .pzl-chat-row.mine .pzl-chat-bubble{background:#d9fdd3;border-color:#c5edbd;border-radius:14px 14px 4px 14px}
+#pzl .pzl-chat-text{white-space:pre-wrap;font-size:13px;line-height:1.45;color:#172b3b}
+#pzl .pzl-chat-time{margin-top:4px;text-align:right;color:#76899a;font-size:9px;font-weight:650}
+#pzl .pzl-chat-bubble audio{display:block;width:min(260px,68vw);max-width:100%;margin:1px 0 3px}
+#pzl .pzl-chat-image{display:block;width:auto;max-width:min(100%,340px);max-height:340px;object-fit:contain;border-radius:10px;margin:2px 0 4px;background:#e5edf3}
+#pzl .pzl-chat-recalled{color:#6b7b89;font-size:12px;font-style:italic;padding:2px 4px}
+#pzl .pzl-chat-recall{margin:3px 7px 0 0;padding:2px 5px!important;min-height:0!important;background:transparent!important;border:0!important;color:#60758a!important;font-size:10px!important;font-weight:700!important;text-decoration:underline}
+#pzl .pzl-chat-empty{height:100%;min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;color:#607589;text-align:center}
+#pzl .pzl-chat-empty span{font-size:27px}
+#pzl .pzl-chat-empty b{color:#2c455d;font-size:14px}
+#pzl .pzl-chat-empty small{font-size:11px}
+#pzl #pzlForm{display:flex;align-items:center;flex-wrap:nowrap;gap:7px;padding:9px;background:#fff;border-top:1px solid #dce5ed;flex:0 0 auto}
+#pzl #pzlForm input#pzlText{flex:1 1 auto;width:100%;min-width:0;background:#f3f6f9!important;color:#172b3b!important;border:1px solid #dce5ed!important;border-radius:22px!important;padding:10px 13px!important;font-size:13px}
+#pzl #pzlForm input#pzlText::placeholder{color:#78899a}
+#pzl .pzl-chat-tool{width:40px;min-width:40px;height:40px;min-height:40px;border-radius:50%!important;padding:0!important;background:#e8f2ff!important;color:#1b5e91!important;font-size:19px}
+#pzl .pzl-chat-send{width:40px;min-width:40px;height:40px;min-height:40px;border-radius:50%!important;padding:0!important;background:#1686d9!important;color:#fff!important;font-size:19px}
+#pzl .pzl-chat-tool:disabled,#pzl .pzl-chat-send:disabled{opacity:.45}
+@media(max-width:640px){#pzl #pzlPane-chat{border-radius:12px}#pzlLog{padding:10px 8px}#pzl .pzl-chat-body{max-width:86%}#pzl .pzl-chat-header{padding:9px 10px}}
 #toastContainer{z-index:10050!important}`;
     document.head.appendChild(css);
     const el = document.createElement('div'); el.id = 'pzl';
     el.innerHTML = `<header class="row" style="padding-top:calc(8px + env(safe-area-inset-top,0px))"><b id="pzlTitle"></b><span><button type="button" data-do="hide">Thu nhỏ</button> <button type="button" data-do="leave" class="bad">Thoát phòng</button></span></header>
 <div><p id="pzlHint"></p><button type="button" id="pzlStart" data-do="start" class="start"></button><div id="pzlInvite"></div></div>
-<nav>${[['list', '📋 Điểm danh'], ['boardrooms', '♟ Phòng cờ'], ['chess', '♞ Cờ vua'], ['xiangqi', '帥 Cờ tướng'], ['chat', '💬 Chat'], ['call', '📹 Mic/Video']].map(([k, l]) => `<button type="button" id="pzlTab-${k}" data-tab="${k}">${l}</button>`).join('')}</nav>
-<main><section id="pzlPane-list">${RULES}<div id="pzlMembers"></div></section><section id="pzlPane-boardrooms" hidden><div id="pzlPublicBoards"></div></section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div id="pzlLog"></div><form id="pzlForm"><input id="pzlText" maxlength="500" placeholder="Nhắn cả phòng…" autocomplete="off"><button id="pzlSend" class="go" type="submit">Gửi</button><button id="pzlVoice" class="go" type="button">🎤 Gửi voice</button></form></section>
+<nav>${[['list', '🎟️ Điểm danh'], ['boardrooms', '♟ Phòng cờ'], ['chat', '💬 Chat'], ['call', '📹 Mic/Video']].map(([k, l]) => `<button type="button" id="pzlTab-${k}" data-tab="${k}">${l}</button>`).join('')}</nav>
+<main><section id="pzlPane-list">${RULES}<div class="pzl-checkin-card"><div class="pzl-checkin-top"><b>🎟️ ĐIỂM DANH · SẢNH CHỜ XÉ VÉ</b><span id="pzlCheckinState" class="pzl-checkin-state">ĐANG KIỂM TRA…</span></div><div class="pzl-checkin-guide">Điểm danh một lần để vào sảnh chờ. Nếu cần thay đổi giờ chơi, chọn “Sửa khung giờ của tôi” bên dưới.</div><div id="pzlCheckinSlots" class="pzl-checkin-slots">Đang tải trạng thái điểm danh…</div><button type="button" id="pzlCheckinEdit" data-member-edit="1" class="pzl-checkin-edit">Sửa khung giờ của tôi</button></div><div id="pzlMembers"></div></section><section id="pzlPane-boardrooms" hidden>
+<div id="pzlBoardHub" class="pzl-board-hub">
+<button type="button" class="pzl-board-option primary" data-board-open="chess"><strong>♟ Cờ vua</strong><small>Chơi cờ vua với thành viên trong sảnh</small></button>
+<button type="button" class="pzl-board-option primary" data-board-open="xiangqi"><strong>帥 Cờ tướng</strong><small>Chơi cờ tướng với thành viên trong sảnh</small></button>
+<button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
+</div>
+<div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-chat-header"><div class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b>🍵 Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><div id="pzlLog" aria-live="polite"></div><div id="pzlVoicePreview" hidden></div><form id="pzlForm"><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại">🎙</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn">➤</button></form></section>
 <section id="pzlPane-call" hidden><div id="pzlCallBar"></div><div id="pzlVideos"></div><p>Cuộc gọi chung cả phòng, nên dùng cho tối đa khoảng 6 người.</p></section></main>`;
     document.body.appendChild(el);
     el.addEventListener('click', ev => {
-      const b = ev.target.closest('button'); if (!b) return;
+      const b = ev.target.closest('button'); if (!b || !me) return;
       const d = b.dataset;
-      if (d.do === 'leave') { leave(); return; }
-      if (!me) return;
       if (d.tab) show(d.tab);
+      else if (d.chatImagePick !== undefined) $('pzlImageFile')?.click();
+      else if (b.dataset.voiceSend!==undefined) sendVoiceDraft();
+      else if (b.dataset.voiceRetake!==undefined) { clearVoiceDraft(); startVoiceMessage(); }
+      else if (b.dataset.voiceCancel!==undefined) { clearVoiceDraft(); if($('pzlVoice'))$('pzlVoice').textContent='🎙'; }
+      else if (d.chatRecall) recallChatMessage(d.chatRecall);
+      else if (d.boardOpen === 'chess' || d.boardOpen === 'xiangqi') show(d.boardOpen);
+      else if (d.boardOpen === 'public') {
+        $('pzlBoardHub').hidden = true; $('pzlPublicBoards').hidden = false;
+        try { window.PZBoardRooms?.mount?.($('pzlPublicBoardsMount')); } catch (e) { console.warn('[PeakZone board rooms]', e); }
+      }
+      else if (d.boardBack || d.boardMenu) show('boardrooms');
       else if (d.memberView) { memberView = d.memberView; renderPanel(); }
       else if (d.memberEdit) editMyTimeSlots();
       else if (d.ownerView) { ownerView = d.ownerView; renderOwner(); }
       else if (d.do === 'hide') el.hidden = true;
+      else if (d.do === 'leave') leave();
       else if (d.do === 'start') setReady(!me.ready);
       else if (d.call === 'end') hangUp();
       else if (d.call) callUp(d.call === 'video');
@@ -1184,46 +1372,173 @@
       try { if (await sendChatPayload({ kind: 'text', text })) input.value = ''; }
       catch (e) { toast('Chưa gửi được tin nhắn.', 'error'); fail(e); }
     });
+    $('pzlImageFile').addEventListener('change', async ev => {
+      const file = ev.target.files?.[0]; if (file) await sendChatImage(file);
+    });
     $('pzlVoice').addEventListener('click', () => {
-      if (voiceRecorder?.state === 'recording') voiceRecorder.stop();
-      else startVoiceMessage();
+      if (voiceRecorder?.state === 'recording') finishVoiceRecording();
+      else if (!voiceDraftBlob) startVoiceMessage();
     });
     show('list'); renderCall(); renderChat();
+  }
+
+  /* ---------- Chủ sân: tổng hợp sảnh chờ của TẤT CẢ phòng ---------- */
+  function ownerHubStyles() {
+    if ($('pzlOwnerHubStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'pzlOwnerHubStyles';
+    style.textContent = `
+      #pzlOwnerLobbyHub{position:fixed;inset:0;z-index:10040;background:rgba(2,8,23,.78);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:clamp(8px,2vw,22px)}
+      #pzlOwnerLobbyHub .pzol-shell{width:min(1120px,100%);max-height:94dvh;overflow:auto;background:#0f1f33;border:1px solid #31506b;border-radius:20px;box-shadow:0 25px 80px #0009;color:#f8fafc}
+      #pzlOwnerLobbyHub .pzol-head{position:sticky;top:0;z-index:2;background:linear-gradient(110deg,#123b46,#173d55);border-bottom:1px solid #31506b;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+      #pzlOwnerLobbyHub .pzol-title{font-size:20px;font-weight:900;color:#fff;letter-spacing:.01em}
+      #pzlOwnerLobbyHub .pzol-sub{font-size:12px;color:#d9e8f2;margin-top:3px}
+      #pzlOwnerLobbyHub .pzol-close{background:#fff;color:#12263b;border:0;border-radius:10px;padding:8px 12px;font-weight:900}
+      #pzlOwnerLobbyHub .pzol-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;padding:14px 16px}
+      #pzlOwnerLobbyHub .pzol-kpi{background:#172c43;border:1px solid #36516b;border-radius:13px;padding:11px;min-width:0}
+      #pzlOwnerLobbyHub .pzol-kpi b{display:block;color:#fff;font-size:21px;font-weight:900}
+      #pzlOwnerLobbyHub .pzol-kpi span{display:block;color:#d5e3ef;font-size:11px;font-weight:700;margin-top:2px}
+      #pzlOwnerLobbyHub .pzol-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 16px 16px}
+      #pzlOwnerLobbyHub .pzol-room{background:#152941;border:1px solid #36516b;border-radius:16px;padding:14px;min-width:0}
+      #pzlOwnerLobbyHub .pzol-room-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+      #pzlOwnerLobbyHub .pzol-room h3{color:#fff;font-weight:900;font-size:16px;line-height:1.3;overflow-wrap:anywhere}
+      #pzlOwnerLobbyHub .pzol-code{display:inline-block;color:#99f6e4;background:#0f766e33;border:1px solid #2dd4bf77;border-radius:7px;padding:3px 7px;font:800 11px ui-monospace,monospace;margin-top:5px}
+      #pzlOwnerLobbyHub .pzol-state{white-space:nowrap;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:900;background:#14532d;color:#dcfce7}
+      #pzlOwnerLobbyHub .pzol-state.locked{background:#7f1d1d;color:#fee2e2}
+      #pzlOwnerLobbyHub .pzol-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}
+      #pzlOwnerLobbyHub .pzol-metric{background:#0d1c2e;border-radius:10px;padding:8px}
+      #pzlOwnerLobbyHub .pzol-metric b{display:block;color:#fff;font-size:18px;font-weight:900}
+      #pzlOwnerLobbyHub .pzol-metric span{color:#bfd0df;font-size:10px;font-weight:700}
+      #pzlOwnerLobbyHub .pzol-queue{border-top:1px solid #36516b;padding-top:9px;margin-top:8px}
+      #pzlOwnerLobbyHub .pzol-queue-title{color:#bfdbfe;font-size:12px;font-weight:900;margin-bottom:6px}
+      #pzlOwnerLobbyHub .pzol-person{display:flex;align-items:center;gap:7px;padding:5px 0;color:#f1f5f9;font-size:12px;border-bottom:1px solid #ffffff10}
+      #pzlOwnerLobbyHub .pzol-person:last-child{border-bottom:0}
+      #pzlOwnerLobbyHub .pzol-num{width:22px;height:22px;flex:0 0 22px;display:grid;place-items:center;border-radius:50%;background:#134e4a;color:#99f6e4;font-weight:900}
+      #pzlOwnerLobbyHub .pzol-empty{color:#b9c9d8;font-size:12px;padding:7px 0}
+      #pzlOwnerLobbyHub .pzol-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px}
+      #pzlOwnerLobbyHub .pzol-open{background:#0f766e;color:#fff;border:1px solid #5eead4;border-radius:10px;padding:10px 13px;font-weight:900;font-size:12px}
+      #pzlOwnerLobbyHub .pzol-open:hover{background:#0d9488}
+      #pzlOwnerLobbyHub .pzol-refresh{background:#e0f2fe;color:#0c344d;border:1px solid #7dd3fc;border-radius:9px;padding:8px 11px;font-weight:900}
+      #pzlOwnerLobbyHub .pzol-note{color:#cad8e5;font-size:11px;padding:0 16px 14px}
+      @media(max-width:680px){#pzlOwnerLobbyHub{padding:0;align-items:stretch}#pzlOwnerLobbyHub .pzol-shell{max-height:100dvh;border-radius:0;border:0}#pzlOwnerLobbyHub .pzol-summary{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}#pzlOwnerLobbyHub .pzol-grid{grid-template-columns:1fr;padding:0 10px 12px}#pzlOwnerLobbyHub .pzol-head{padding:13px 12px}#pzlOwnerLobbyHub .pzol-title{font-size:18px}}
+    `;
+    document.head.appendChild(style);
+  }
+  function closeOwnerLobbyDashboard() {
+    ownerHubOpen = false;
+    $('pzlOwnerLobbyHub')?.remove();
+  }
+  function openOwnerRoom(roomId) {
+    const room = getRoom(roomId);
+    if (!room) return toast('Không tìm thấy phòng xé vé này.', 'error');
+    closeOwnerLobbyDashboard();
+    selectedRoomId = room.id;
+    switchTab('roomDetail');
+    setTimeout(() => {
+      const box = $('pzlOwner') || $('rdPlayersList');
+      box?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 180);
+  }
+  function renderOwnerLobbyDashboard() {
+    if (!ownerHubOpen || session?.role !== 'admin') return closeOwnerLobbyDashboard();
+    ownerHubStyles();
+    let modal = $('pzlOwnerLobbyHub');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'pzlOwnerLobbyHub';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      document.body.appendChild(modal);
+    }
+    const rooms = Array.isArray(state.rooms) ? state.rooms : [];
+    const summaries = rooms.map(r => {
+      const code = String(r.code || '').toUpperCase();
+      const list = cache[code] || [];
+      const online = list.filter(e => e.online === true || e.online === 1 || e.online === 'true' || e.online === 't');
+      const waiting = list.filter(e => (e.ready === true || e.ready === 1 || e.ready === 'true' || e.ready === 't') &&
+        (e.online === true || e.online === 1 || e.online === 'true' || e.online === 't'));
+      const queue = typeof window.PZLobbyDisplayWaitingPlayers === 'function'
+        ? window.PZLobbyDisplayWaitingPlayers(code) : [];
+      const matches = (state.matches || []).filter(m => String(m.roomId || '') === String(r.id));
+      const loaded = ownerCacheLoaded.has(code);
+      return { r, code, list, online, waiting, queue, matches, loaded };
+    });
+    const totalMembers = summaries.reduce((n, x) => n + x.list.length, 0);
+    const totalOnline = summaries.reduce((n, x) => n + x.online.length, 0);
+    const totalWaiting = summaries.reduce((n, x) => n + x.queue.length, 0);
+    const totalMatches = summaries.reduce((n, x) => n + x.matches.length, 0);
+    const cards = summaries.map(x => {
+      const r = x.r;
+      const queueRows = x.queue.slice(0, 7).map((p, i) => `<div class="pzol-person"><span class="pzol-num">${i+1}</span><span>${h(p.name || 'Khách')}</span><b style="margin-left:auto;color:#86efac;font-size:10px">ĐANG CHỜ</b></div>`).join('');
+      const loadedNote = x.loaded ? '' : '<p class="pzol-empty">Đang đồng bộ dữ liệu sảnh từ máy chủ…</p>';
+      const emptyNote = x.loaded && !x.queue.length ? '<p class="pzol-empty">Chưa có khách trong hàng chờ ghép trận.</p>' : '';
+      const venue = Array.isArray(r.courts) && r.courts.length ? r.courts.join(', ') : (r.courtName || 'Chưa gán sân');
+      return `<article class="pzol-room"><div class="pzol-room-top"><div><h3>${h(r.name || 'Phòng xé vé')}</h3><span class="pzol-code">${h(x.code || 'CHƯA CÓ MÃ')}</span></div><span class="pzol-state ${r.locked ? 'locked' : ''}">${r.locked ? 'ĐANG KHÓA' : 'ĐANG MỞ'}</span></div><p style="color:#c2d1df;font-size:11px;margin-top:8px">🎾 ${h(venue)} · ${x.list.length}/${h(r.maxSlots ?? '—')} khách đã đăng ký</p><div class="pzol-metrics"><div class="pzol-metric"><b>${x.online.length}</b><span>Trực tuyến</span></div><div class="pzol-metric"><b>${x.queue.length}</b><span>Chờ ghép trận</span></div><div class="pzol-metric"><b>${x.matches.length}</b><span>Trận đang đấu</span></div></div><div class="pzol-queue"><div class="pzol-queue-title">⏳ HÀNG CHỜ GHÉP TRẬN</div>${queueRows || emptyNote || loadedNote}</div><div class="pzol-foot"><span style="color:#b8c9d8;font-size:10px">${x.loaded ? 'Đã đồng bộ trực tiếp' : 'Chưa tải dữ liệu'}</span><button type="button" class="pzol-open" data-owner-hub-room="${h(r.id)}">MỞ SẢNH PHÒNG NÀY →</button></div></article>`;
+    }).join('');
+    modal.innerHTML = `<div class="pzol-shell"><header class="pzol-head"><div><div class="pzol-title">⏳ SẢNH CHỜ – TẤT CẢ PHÒNG</div><div class="pzol-sub">Theo dõi hàng chờ và hoạt động từng phòng trên cùng một màn hình.</div></div><div style="display:flex;gap:7px;align-items:center"><button type="button" class="pzol-refresh" data-owner-hub-refresh>↻ Làm mới</button><button type="button" class="pzol-close" data-owner-hub-close>Đóng ✕</button></div></header><section class="pzol-summary"><div class="pzol-kpi"><b>${rooms.length}</b><span>Phòng xé vé</span></div><div class="pzol-kpi"><b>${totalMembers}</b><span>Đã điểm danh</span></div><div class="pzol-kpi"><b>${totalOnline}</b><span>Đang trực tuyến</span></div><div class="pzol-kpi"><b>${totalWaiting}</b><span>Đang chờ ghép trận</span></div></section><section class="pzol-grid">${cards || '<div class="pzol-empty">Chưa có phòng xé vé. Hãy tạo phòng trước khi sử dụng sảnh chờ.</div>'}</section><p class="pzol-note">Dữ liệu từng phòng được lấy từ cùng danh sách sảnh Supabase hiện tại. Chọn “Mở sảnh phòng này” để đi vào màn hình hàng chờ và điều phối chi tiết của phòng.</p></div>`;
+    modal.onclick = async ev => {
+      const button = ev.target.closest('button');
+      if (!button) { if (ev.target === modal) closeOwnerLobbyDashboard(); return; }
+      if (button.hasAttribute('data-owner-hub-close')) return closeOwnerLobbyDashboard();
+      if (button.hasAttribute('data-owner-hub-room')) return openOwnerRoom(button.getAttribute('data-owner-hub-room'));
+      if (button.hasAttribute('data-owner-hub-refresh')) {
+        button.disabled = true; button.textContent = 'Đang tải…';
+        try { await refreshOwnerLobbyDashboard(); } catch (e) { fail(e); }
+        if (ownerHubOpen) renderOwnerLobbyDashboard();
+      }
+    };
+  }
+  async function refreshOwnerLobbyDashboard() {
+    if (session?.role !== 'admin') return false;
+    const ownerToken = window.PZOwner?.token();
+    if (!ownerToken) throw new Error('Chưa có phiên xác thực chủ sân để đọc danh sách sảnh.');
+    const court = courtKey();
+    const rooms = (state.rooms || []).slice();
+    await Promise.all(rooms.map(r => fetchList(court, String(r.code), { kind: 'owner', token: ownerToken })));
+    if (ownerHubOpen) renderOwnerLobbyDashboard();
+    return true;
+  }
+  function openOwnerLobbyDashboard() {
+    if (session?.role !== 'admin') return false;
+    if (!Array.isArray(state.rooms) || !state.rooms.length) {
+      toast('Chưa có phòng xé vé để mở sảnh chờ.', 'info');
+      switchTab('rooms');
+      return false;
+    }
+    ownerHubOpen = true;
+    renderOwnerLobbyDashboard();
+    // Chỉ tải snapshot của các phòng; không kích hoạt ghép trận từ nút xem sảnh.
+    refreshOwnerLobbyDashboard().catch(e => { fail(e); if (ownerHubOpen) renderOwnerLobbyDashboard(); });
+    return true;
   }
 
   /* ---------- Nút mở sảnh chờ: luôn hiện khi đã đăng nhập ---------- */
   const fab = document.createElement('button');
   fab.id = 'pzlFab'; fab.type = 'button'; fab.textContent = '⏳ Sảnh chờ'; fab.hidden = true;
   fab.style.cssText = 'position:fixed;right:12px;bottom:calc(180px + env(safe-area-inset-bottom,0px));z-index:9999;background:#65a30d;color:#fff;font-weight:700;font-size:14px;padding:12px 16px;border-radius:999px;box-shadow:0 4px 14px #0008';
-  fab.onclick = async () => {
-    if (session?.role === 'guest' && nightReadOnly()) { await closeRoomForNight(); toast('Phòng xé vé đã đóng lúc 23:00. Trang khách vẫn xem được.', 'info'); return; }
-    if (session?.role === 'admin') {
-      selectedRoomId = selectedRoomId || state.rooms[0]?.id;
-      if (!selectedRoomId) return toast('Hãy tạo một phòng xé vé trước, khách vào phòng đó mới có sảnh chờ.', 'info');
-      switchTab('roomDetail');
-      return $('pzlOwner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+  async function openLobby() {
+    if (session?.role === 'admin') return openOwnerLobbyDashboard();
+    if (session?.role !== 'guest') return false;
     if (!me) { blockedSession = ''; await join(); }
-    if (me && $('pzl')) $('pzl').hidden = false;
-    else alert(problem || 'Chưa vào được sảnh chờ. Hãy thoát ra và đăng nhập lại bằng mã sân, mã phòng.');
-  };
+    if (me && $('pzl')) { $('pzl').hidden = false; return true; }
+    toast(problem || 'Chưa vào được sảnh chờ. Hãy kiểm tra lại phiên đăng nhập và mã phòng.', 'error');
+    return false;
+  }
+  window.PZLobbyOpen = openLobby;
+  fab.onclick = openLobby;
   document.body.appendChild(fab);
-  setInterval(() => { fab.hidden = !(session?.role === 'admin' || (session?.role === 'guest' && !nightReadOnly())) || !!($('pzl') && !$('pzl').hidden); }, 500);
-
-  /* ---------- Đóng phòng xé vé theo giờ Việt Nam ---------- */
-  setInterval(() => { if (session?.role === 'guest' && nightReadOnly()) closeRoomForNight(); }, 1000);
+  setInterval(() => { fab.hidden = session?.role !== 'admin' || !!($('pzl') && !$('pzl').hidden); }, 500);
 
   /* ---------- Nhịp ---------- */
   let n = 0, running = false;
+  window.addEventListener('beforeunload', () => { ownerHubOpen = false; });
   setInterval(async () => {
     n++;
     if (running || !sbClient || document.body.classList.contains('pz-no-lobby')) return;
     running = true;
     try {
-      if (session?.role === 'guest') {
-        if (nightReadOnly()) await closeRoomForNight();
-        else if (!me || n % 3 === 0) await guestTick();
-      } else { if (me) drop(false); if (n % 3 === 0) await ownerTick(); }
+      if (session?.role === 'guest') { if (!me || n % 3 === 0) await guestTick(); }
+      else { if (me) drop(false); if (n % 3 === 0) await ownerTick(); }
     } catch (e) { fail(e); } finally { running = false; }
   }, 1500);
   setInterval(() => { if (me && sbClient) pull(); }, 1000);
