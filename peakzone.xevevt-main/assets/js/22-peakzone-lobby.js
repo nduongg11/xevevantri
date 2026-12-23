@@ -277,7 +277,7 @@
     if (res.status === 'muted') { toast('Bạn đang bị KHÓA MÕM, không gửi được tin nhắn.', 'error'); await pull(); }
     return res.status === 'ok';
   }
-  const signal = payload => (me ? post('rtc', payload).catch(fail) : Promise.resolve());
+  const signal = payload => (me ? post('rtc', Object.assign({ from: me.id, name: myName() }, payload)).catch(fail) : Promise.resolve());
   async function pull() {
     if (!me || pulling || noServer) return;
     pulling = true;
