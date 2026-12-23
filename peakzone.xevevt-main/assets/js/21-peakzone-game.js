@@ -39,21 +39,32 @@
   handleCreateRoom = async function (e) {
     e.preventDefault();
     if (guardAdmin()) return;
-    if (await login()) baseCreate(e);
+    const auth = await login();
+    if (auth && auth !== 'absent') baseCreate(e);
+    else if (auth === 'absent') toast('Máy chủ chưa cài SQL quản lý phòng. Chưa thể tạo phòng an toàn; hãy cài SQL 21 trước.', 'error');
   };
 
   // Trước mỗi lần đồng bộ: xin giấy phép cho các phòng chưa có trên máy chủ.
   const basePush = pushNow;
   pushNow = async function () {
-    if (session?.role === 'admin' && token()) {
+    if (session?.role === 'admin') {
       const known = new Set((lastSyncedState?.rooms || []).map(r => r.id + '|' + r.code));
       const fresh = (state.rooms || []).filter(r => !known.has(r.id + '|' + r.code)).map(r => ({ id: r.id, code: String(r.code) }));
       if (fresh.length) {
+        if (!token()) {
+          toast('Cần xác thực chủ sân trước khi đồng bộ phòng mới.', 'error');
+          return;
+        }
         try {
-          if ((await call('pz_room_permit_add', { p_owner: token(), p_rooms: fresh })).status !== 'ok')
-            toast('Phiên quản lý đã hết hạn. Hãy tạo lại phòng để nhập mã.', 'error');
+          const permit = await call('pz_room_permit_add', { p_owner: token(), p_rooms: fresh });
+          if (permit?.status !== 'ok') {
+            toast('Không cấp được quyền tạo phòng. Hãy đăng nhập lại mã quản lý.', 'error');
+            return;
+          }
         } catch (err) {
-          if (!missing(err)) { pushTimer = setTimeout(pushNow, 5000); return; }   // lỗi mạng: chưa đẩy, tránh mất phòng
+          if (missing(err)) toast('Máy chủ chưa cài SQL 21 bảo vệ tạo phòng. Chưa đồng bộ phòng mới.', 'error');
+          else { pushTimer = setTimeout(pushNow, 5000); return; } // lỗi mạng: giữ nguyên dữ liệu chờ thử lại
+          return;
         }
       }
     }

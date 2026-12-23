@@ -9,7 +9,7 @@
   const $ = id => document.getElementById(id);
   const G = window.PZGames;
   const cache = {};                 // MÃ PHÒNG -> danh sách điểm danh
-  let me = null;                    // { court, room, phone, token, id, ready }
+  let me = null;                    // { court, room, phone, sessionId, token, id, ready }
   let channel = null, tab = 'list', joining = false, blockedSession = '';
   let cursor = null, pulling = false, noServer = false;
   let muted = new Set();            // id người đang bị KHÓA MÕM trong phòng của tôi
@@ -23,16 +23,22 @@
   };
   let warned = false, problem = '';
   const reason = e => /pz_lobby|could not find|does not exist|schema cache/i.test(String(e?.message || ''))
-    ? 'Máy chủ chưa được cài sảnh chờ. Chủ sân cần chạy file database/peakzone_lobby.sql trong Supabase SQL Editor.'
+    ? 'Máy chủ chưa được cài sảnh chờ. Chủ sân cần chạy database/26_peakzone_lobby_rpc.sql trong Supabase SQL Editor.'
     : 'Chưa kết nối được sảnh chờ: ' + String(e?.message || 'lỗi mạng');
   const fail = e => {
     problem = reason(e);
     console.warn('[PeakZone lobby]', e);
     if (!warned) { warned = true; toast(problem, 'error'); }
   };
-  async function fetchList(court, code) {
-    const rows = await rpc('pz_lobby_list', { p_court: court, p_room: code });
-    cache[String(code).toUpperCase()] = rows || [];
+  async function fetchList(court, code, auth) {
+    // SQL lobby migration requires either a member token or a verified owner token.
+    const args = { p_court: court, p_room: code };
+    if (auth?.kind === 'member' && auth.token) args.p_token = auth.token;
+    else if (auth?.kind === 'owner' && auth.token) args.p_owner = auth.token;
+    else throw new Error('Thiếu token xác thực khi đọc danh sách sảnh.');
+    const rows = await rpc('pz_lobby_list', args);
+    if (rows?.status === 'unauthorized') throw new Error('Phiên đọc danh sách sảnh không hợp lệ hoặc đã hết hạn.');
+    cache[String(code).toUpperCase()] = Array.isArray(rows) ? rows : [];
     problem = ''; warned = false;
     return rows || [];
   }
@@ -87,8 +93,10 @@
   async function ownerTick() {
     if (session?.role !== 'admin' || !remoteReady) return;
     const court = courtKey();
+    const ownerToken = window.PZOwner?.token();
+    if (!ownerToken) return; // Không đọc danh sách sảnh nếu chưa có phiên chủ sân hợp lệ.
     for (const code of (state.rooms || []).map(r => String(r.code))) {
-      const list = await fetchList(court, code);
+      const list = await fetchList(court, code, { kind: 'owner', token: ownerToken });
       const room = state.rooms.find(r => String(r.code) === code);   // state có thể vừa được thay
       if (!room || session?.role !== 'admin') continue;
       let changed = syncRoom(room, list);
@@ -168,7 +176,7 @@
   /* ---------- Khách: vào phòng = điểm danh ---------- */
   const saved = () => { try { return JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { return null; } };
   const keep = () => { try { me ? localStorage.setItem(STORE, JSON.stringify(me)) : localStorage.removeItem(STORE); } catch (e) {} };
-  const isMine = (m, s) => m && m.court === s.courtCode && m.room === s.roomCode && m.phone === dg(s.phone);
+  const isMine = (m, s) => m && !!s?.sessionId && m.sessionId === s.sessionId && m.court === s.courtCode && m.room === s.roomCode && m.phone === dg(s.phone);
   const REFUSED = { full: 'Phòng đã đủ slot, chưa thể điểm danh.', locked: 'Phòng đang khóa, không nhận thêm khách.', kicked: 'Bạn đã bị chủ sân mời ra khỏi phòng này.', no_room: 'Không tìm thấy phòng.', bad_phone: 'Số điện thoại không hợp lệ.' };
 
   async function join() {
@@ -183,17 +191,12 @@
         const p = await rpc('pz_lobby_ping', { p_token: old.token });
         if (p.status === 'ok') { me = Object.assign(old, { ready: p.ready }); return await enter(); }
       }
-const res = await rpc('pz_lobby_join', {
-  p_court: s.courtCode,
-  p_room: s.roomCode,
-  p_phone: dg(s.phone),
-  p_name: s.name || '',
-  p_session_id: s.sessionId
-});      if (res.status !== 'ok') {
+      const res = await rpc('pz_lobby_join', { p_court: s.courtCode, p_room: s.roomCode, p_phone: dg(s.phone), p_name: s.name || '', p_session_id: s.sessionId });
+      if (res.status !== 'ok') {
         blockedSession = key; toast(REFUSED[res.status] || 'Không điểm danh được.', 'error');
         clearPersistentGuestSession(); logout(true); return;
       }
-      me = { court: s.courtCode, room: s.roomCode, phone: dg(s.phone), token: res.token, id: res.id, ready: res.ready };
+      me = { court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId, token: res.token, id: res.id, ready: res.ready };
       keep(); await enter();
     } catch (e) { fail(e); } finally { joining = false; }
   }
@@ -206,7 +209,7 @@ const res = await rpc('pz_lobby_join', {
   }
   async function refresh() {
     if (!me) return;
-    await fetchList(me.court, me.room);
+    await fetchList(me.court, me.room, { kind: 'member', token: me.token });
     renderPanel();
   }
   function drop(tellServer) {
@@ -224,7 +227,7 @@ const res = await rpc('pz_lobby_join', {
     const p = await rpc('pz_lobby_ping', { p_token: me.token });
     if (p.status === 'kicked') { drop(false); toast(REFUSED.kicked, 'error'); clearPersistentGuestSession(); logout(true); return; }
     if (p.status === 'gone') {      // hết hạn giữ slot, hoặc SĐT này vừa vào từ thiết bị khác
-      const other = (await fetchList(me.court, me.room)).some(e => dg(e.phone) === me.phone && e.online);
+      const other = (await fetchList(me.court, me.room, { kind: 'member', token: me.token })).some(e => dg(e.phone) === me.phone && e.online);
       drop(false);
       if (other) { toast('SĐT này đang điểm danh trên thiết bị khác.', 'error'); clearPersistentGuestSession(); logout(true); }
       return;
@@ -292,7 +295,7 @@ const res = await rpc('pz_lobby_join', {
       }
       if (history) renderChat();
     } catch (e) {
-      if (/could not find|does not exist|schema cache/i.test(String(e?.message || ''))) { noServer = true; toast('Chưa cài chat/khóa mõm: chủ sân cần chạy file database/21_khoa_mom_va_quyen_phong.sql.', 'error'); }
+      if (/could not find|does not exist|schema cache/i.test(String(e?.message || ''))) { noServer = true; toast('Chưa cài chat/khóa mõm: chủ sân cần chạy database/21_owner_room_creation_guard.sql và database/26_peakzone_lobby_rpc.sql.', 'error'); }
       else console.warn('[PeakZone lobby]', e);
     } finally { pulling = false; }
   }

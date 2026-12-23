@@ -124,120 +124,24 @@
     }
   };
 
-  // ---------- Khách tự tạo phòng xé vé (chọn đánh đơn / đôi) ----------
-  window.pzGuestMakeRoom = function (o) {
-    const courtList = o.courts && o.courts.length ? o.courts : ['Sân 1'];
-    const mode = o.mode === 'S' ? 'S' : 'OD';
-    let code = '';
-    for (let i = 0; i < 20; i++) {
-      code = Math.random().toString(36).replace(/[^a-z0-9]/g, '').slice(0, 5).toUpperCase();
-      if (code.length === 5 && !state.rooms.some(r => String(r.code || '').toUpperCase() === code)) break;
-      code = '';
-    }
-    if (!code) return null;
-    const room = {
-      id: 'r_' + Date.now(), code, name: o.name, courtName: courtList.join(', '), courts: courtList,
-      timeRange: o.time || '18:00 - 20:00', level: 'Trung Bình',
-      maxSlots: Math.max(2, parseInt(o.max, 10) || 12),
-      ticketPrice: Math.max(0, parseInt(o.price, 10) || 0),
-      defaultBet: 0, defaultMatchType: mode, courtMatchTypes: Object.fromEntries(courtList.map(c => [c, mode])),
-      facilityId: state.settings.facilities?.[0]?.id || 'fac_main', sessionLabel: '',
-      locked: false, autoDispatch: false, ownerPhone: o.phone || '', createdByGuest: true
-    };
-    state.rooms.push(room);
-    const me = digits(o.phone);
-    if (!state.players.some(p => p.roomId === room.id && digits(p.phone) === me)) {
-      const old = state.players.find(p => digits(p.phone) === me);
-      state.players.push({ id: uid('p'), roomId: room.id, name: o.guestName || (old && old.name) || ('Khách ' + String(o.phone).slice(-4)), phone: o.phone, level: (old && old.level) || 'Trung Bình', group: '', gender: (old && old.gender) || 'U',
-        won: 0, lost: 0, redeemed: 0, playedCount: 0, approved: true, ticketPaid: false, ticketPaidAmt: 0, lostPaid: 0, waterPaidAmt: 0, redeemHistory: [], lastFinishedAt: 0 });
-    }
-    addAuditLog('Khách tạo phòng ' + code + ' - ' + o.name + ' (' + (mode === 'S' ? 'Đơn' : 'Đôi') + ')');
-    return room;
+  // Khách không được tự tạo phòng; chỉ được tham gia phòng do chủ sân mở.
+  window.pzGuestMakeRoom = function () {
+    toast('Chỉ chủ sân mới được tạo phòng. Vui lòng chọn phòng có sẵn.', 'error');
+    return null;
   };
-
   window.guestCreateRoom = async function () {
-    if (!isGuest()) { toast('Chỉ khách mới dùng chức năng này.', 'error'); return; }
-    if (window.__gCrBusy) return; window.__gCrBusy = true;
-    try {
-      const v = id => (document.getElementById(id)?.value || '').trim();
-      const name = v('gCrName').slice(0, 60);
-      if (!name) { toast('Nhập tên phòng!', 'error'); return; }
-      const sess = window.session || session;
-      await refreshBeforeGuestWrite();
-      const room = pzGuestMakeRoom({ name, courts: v('gCrCourt').split(',').map(x => x.trim()).filter(Boolean), time: v('gCrTime'),
-        max: v('gCrMax'), price: v('gCrPrice'), phone: sess.phone || '', guestName: sess.name });
-      if (!room) { toast('Không tạo được mã phòng, thử lại!', 'error'); return; }
-      sess.roomId = room.id; sess.roomCode = room.code;
-      try { sessionStorage.setItem('pz_guest_session', JSON.stringify(sess)); } catch (e) {}
-      try { const sv = JSON.parse(localStorage.getItem(PZ_GUEST_PERSIST_KEY) || 'null'); if (sv) { sv.ownRoomId = room.id; sv.ownRoomCode = room.code; savePersistentGuestSession(sv); } } catch (e) {}
-      if (typeof selectedRoomId !== 'undefined') selectedRoomId = room.id;
-      saveState();
-      toast('✅ Đã tạo phòng ' + room.code + '. Chọn chế độ đánh đơn/đôi từng sân ở mục Điều phối. Chia sẻ mã này cho bạn bè!', 'success');
-      renderAll();
-    } finally { window.__gCrBusy = false; }
+    toast('Khách không có quyền tạo phòng. Vui lòng chọn phòng do chủ sân mở.', 'error');
   };
-
-  // ---------- Trang đăng nhập khách: Vào phòng / Tạo phòng ----------
   window.__gLoginMode = 'join';
-  window.pzGuestLoginMode = function (m) {
-    window.__gLoginMode = m === 'create' ? 'create' : 'join';
-    const c = window.__gLoginMode === 'create', $ = id => document.getElementById(id);
-    $('loginCreateBox')?.classList.toggle('hidden', !c);
-    $('loginRoomCodeWrap')?.classList.toggle('hidden', c);
-    $('loginQuickRoomWrap')?.classList.toggle('hidden', c);
-    const rc = $('loginRoomCode'); if (rc) rc.required = !c;
-    const on = 'py-2 rounded-lg text-xs font-bold bg-[#22d3ee] text-[#142238]', off = 'py-2 rounded-lg text-xs font-bold text-slate-300';
-    if ($('gLoginTabJoin')) $('gLoginTabJoin').className = c ? off : on;
-    if ($('gLoginTabCreate')) $('gLoginTabCreate').className = c ? on : off;
-    const b = $('guestLoginSubmitBtn'); if (b) b.textContent = c ? 'Tạo Phòng Xé Vé →' : 'Vào Phòng Xé Vé →';
+  window.pzGuestLoginMode = function () {
+    window.__gLoginMode = 'join';
+    const $ = id => document.getElementById(id);
+    $('loginCreateBox')?.classList.add('hidden');
+    $('loginRoomCodeWrap')?.classList.remove('hidden');
+    $('loginQuickRoomWrap')?.classList.remove('hidden');
+    const rc = $('loginRoomCode'); if (rc) rc.required = true;
+    const b = $('guestLoginSubmitBtn'); if (b) b.textContent = 'Vào Phòng Xé Vé →';
   };
-  async function guestLoginCreateRoom(e) {
-    if (e && e.preventDefault) e.preventDefault();
-    if (window.__gCrBusy) return; window.__gCrBusy = true;
-    const v = id => (document.getElementById(id)?.value || '').trim();
-    try {
-      const cc = v('loginCourtCode').toUpperCase(), guestName = v('loginGuestName'), phoneRaw = v('loginGuestPhone'), roomName = v('loginNewRoomName').slice(0, 60);
-      if (!cc || !guestName || !phoneRaw || !roomName) { toast('Vui lòng nhập đủ Mã sân, Tên khách, SĐT và Tên phòng.', 'error'); return; }
-      const d = phoneRaw.replace(/\D/g, '');
-      if (d.length < 9 || d.length > 11) { toast('Số điện thoại không hợp lệ (9-11 số).', 'error'); return; }
-      if (!sbClient) { toast('Cần kết nối Supabase để đăng nhập khách.', 'error'); return; }
-      dirty = false; clearTimeout(pushTimer);
-      const st = await pullWithTimeout(cc);
-      if (st === 'missing') { toast('Mã sân không tồn tại!', 'error'); return; }
-      if (st !== 'ok') { toast('Không tải được dữ liệu sân từ máy chủ, thử lại!', 'error'); return; }
-      // Phiên khách ở máy chủ phải gắn với một phòng có sẵn của sân → dùng phòng đầu tiên chưa khóa để mở phiên.
-      const base = (state.rooms || []).find(r => !r.locked);
-      if (!base) { toast('Sân này chưa có phòng nào để mở phiên. Nhờ chủ sân tạo 1 phòng trước.', 'error'); return; }
-      const bc = String(base.code || '').toUpperCase();
-      const { data: created, error: createErr } = await sbClient.rpc('create_guest_session', { p_court_code: cc, p_room_code: bc, p_phone: d });
-      const co = Array.isArray(created) ? created[0] : created;
-      if (createErr || !co || co.status !== 'ok' || !co.session_id) { toast(createErr?.message || co?.message || 'Không thể tạo phiên khách.', 'error'); return; }
-      const sessionId = co.session_id, userId = co.user_id || ('guest_' + sessionId);
-      const { data: snap, error: snapErr } = await sbClient.rpc('get_guest_room_snapshot', { p_court_code: cc, p_room_code: bc, p_session_id: sessionId });
-      const snapObj = Array.isArray(snap) ? snap[0] : snap;
-      if (snapErr || !snapObj || snapObj.status !== 'ok') { await sbClient.rpc('revoke_guest_session_self', { p_session_id: sessionId }); toast(snapErr?.message || snapObj?.message || 'Không mở được phiên khách tại sân này.', 'error'); return; }
-      const guestConfig = snapObj?.config || snapObj?.guest_config || {};
-      window.session = { role: 'guest', name: guestName, roomId: base.id, roomCode: bc, courtCode: cc, phone: phoneRaw, userId, sessionId, guestConfig };
-      session = window.session;
-      const room = pzGuestMakeRoom({ name: roomName, courts: v('loginNewRoomCourts').split(',').map(x => x.trim()).filter(Boolean),
-        time: v('loginNewRoomTime'), max: v('loginNewRoomMax'), price: v('loginNewRoomPrice'), phone: phoneRaw, guestName });
-      if (!room) { toast('Không tạo được mã phòng, thử lại!', 'error'); return; }
-      session.roomId = room.id; session.roomCode = room.code;
-      if (typeof selectedRoomId !== 'undefined') selectedRoomId = room.id;
-      const ok = savePersistentGuestSession({ sessionId, userId, courtCode: cc, roomCode: bc, roomId: base.id, ownRoomId: room.id, ownRoomCode: room.code, phone: phoneRaw, name: guestName, guestConfig });
-      if (!ok) { session = { role: null, roomId: null, email: '', phone: '' }; window.session = session; toast('Không lưu được phiên trên thiết bị.', 'error'); return; }
-      try { sessionStorage.setItem('pz_guest_session', JSON.stringify(window.session)); } catch (err) {}
-      saveState();
-      toast('✅ Đã tạo phòng ' + room.code + '. Chọn chế độ đánh đơn/đôi từng sân ở mục Điều phối. Chia sẻ mã này cho bạn bè!', 'success');
-      if (typeof enterApp === 'function') enterApp();
-      setTimeout(() => { try { applyGuestPermissions(guestConfig); } catch (err) {} }, 50);
-    } catch (err) {
-      console.error('[PeakZone] Guest create room failed:', err);
-      toast('Tạo phòng thất bại: ' + (err?.message || 'Lỗi kết nối.'), 'error');
-    } finally { window.__gCrBusy = false; }
-  }
-  const _pzHandleGuestLogin = handleGuestLogin;
-  handleGuestLogin = function (e) { return window.__gLoginMode === 'create' ? guestLoginCreateRoom(e) : _pzHandleGuestLogin(e); };
 
   const STATUS = {
     new: ['⏳ Chờ chủ sân', 'bg-amber-500/15 text-amber-300 border-amber-500/30'],

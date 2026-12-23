@@ -13,7 +13,7 @@
     for (const card of [...reg.children]) {
       const title = card.firstElementChild?.textContent.trim() || '';
       if (/Vào phòng/.test(title)) { reg.prepend(card); continue; }
-      if (!/Đặt sân|Tạo phòng/.test(title)) continue;
+      if (!/Đặt sân/.test(title)) continue;
       const d = document.createElement('details');
       d.open = opened.has(title);
       d.innerHTML = '<summary class="p-3 rounded-xl bg-slate-800 text-base font-bold text-white cursor-pointer"></summary>';
