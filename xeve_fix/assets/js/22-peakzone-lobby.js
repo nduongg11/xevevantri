@@ -113,8 +113,7 @@
     const busy = typeof busyPlayerIds === 'function' ? busyPlayerIds() : new Set();
     // pz_lobby_list deliberately hides other guests' phone numbers. The public
     // lobby UUID is therefore the cross-device identity; never require phone.
-    return (cache[code] || []).filter(e => e && e.id && (e.queued ?? (e.ready && e.online)))
-      .map(e => {
+return (cache[code] || []).filter(e => e.ready  && dg(e.phone) && !(room.kicked && room.kicked[dg(e.phone)]))      .map(e => {
         const phone = dg(e.phone); // available only to this member or the owner
         const existing = (state.players || []).find(p => p.roomId === rid && !p.left &&
           (String(p.lobbyMemberId || '') === String(e.id) || (phone && dg(p.phone) === phone)));
