@@ -1240,6 +1240,7 @@
                 courtName: courtList.join(', ') || 'Sân 1',
                 courts: courtList.length ? courtList : ['Sân 1'],
                 timeRange: document.getElementById('crTime').value.trim(),
+                slotMinutes: Math.max(30, Math.min(240, parseInt(document.getElementById('crSlotMinutes')?.value, 10) || 120)),
                 level: document.getElementById('crLevel').value,
                 maxSlots: parseInt(document.getElementById('crMax').value, 10) || 12,
                 ticketPrice: parseInt(document.getElementById('crPrice').value, 10) || 60000,

@@ -11,10 +11,66 @@
   const cache = {};                 // MÃ PHÒNG -> danh sách điểm danh
   let me = null;                    // { court, room, phone, sessionId, token, id, ready }
   let channel = null, tab = 'list', joining = false, blockedSession = '';
+  let memberView = 'all', ownerView = 'all';
   let cursor = null, pulling = false, noServer = false;
   let muted = new Set();            // id người đang bị KHÓA MÕM trong phòng của tôi
   let ownerMute = { code: '', muted: new Set(), log: [] }, showLog = false;
   const RULES = `<div class="pzl-rules" style="border:1px solid #f59e0b;background:#451a03;color:#fef3c7;border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13px;line-height:1.5;text-align:left"><b>QUY ĐỊNH PHÒNG ĐIỂM DANH</b><div>Yêu cầu tất cả anh chị em không tổ chức cá cược dưới mọi hình thức trong khuôn viên và các hoạt động của sân.</div></div>`;
+
+
+  function roomTimeSlots(room) {
+    const configured = Array.isArray(room?.timeSlots) ? room.timeSlots.filter(x => typeof x === 'string' && /^\d{2}:\d{2}\s*[-–]\s*\d{2}:\d{2}$/.test(x)).map(x => x.replace(/[–—]/g, '-').replace(/\s*-\s*/, ' - ').trim()) : [];
+    if (configured.length) return [...new Set(configured)];
+    const raw = String(room?.timeRange || '').trim();
+    const m = raw.match(/(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})/);
+    if (!m) return raw ? [raw] : ['Chưa cấu hình khung giờ'];
+    const start = Number(m[1]) * 60 + Number(m[2]);
+    let end = Number(m[3]) * 60 + Number(m[4]);
+    if (end <= start) end += 24 * 60;
+    const step = Math.max(30, Math.min(240, Number(room?.slotMinutes) || 120));
+    const out = [];
+    for (let t = start; t < end; t += step) {
+      const e = Math.min(end, t + step);
+      const fmt = n => `${String(Math.floor((n % 1440) / 60)).padStart(2,'0')}:${String(n % 60).padStart(2,'0')}`;
+      out.push(`${fmt(t)} - ${fmt(e)}`);
+    }
+    return out.length ? out : [raw];
+  }
+  function renderMemberRows(list, room, view) {
+    const row = e => `<div class="row"><span>${h(e.name)}${e.id === me?.id ? ' (bạn)' : ''}${muted.has(e.id) ? ' 🔇 Đã khóa' : ''}</span>${room ? statusText(e, room) : ''}</div>`;
+    if (view === 'all') return list.map(row).join('') || '<p>Chưa có người điểm danh.</p>';
+    const groups = new Map();
+    list.forEach(e => (Array.isArray(e.time_slots) ? e.time_slots : []).forEach(slot => {
+      if (!groups.has(slot)) groups.set(slot, []);
+      groups.get(slot).push(e);
+    }));
+    const slots = roomTimeSlots(room);
+    return slots.map(slot => {
+      const people = groups.get(slot) || [];
+      return `<section class="pzl-time-group"><h4>${h(slot)} <small>(${people.length} người)</small></h4>${people.map(row).join('') || '<p>Chưa có người đăng ký khung giờ này.</p>'}</section>`;
+    }).join('') + [...groups.keys()].filter(k => !slots.includes(k)).map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${groups.get(slot).length} người)</small></h4>${groups.get(slot).map(row).join('')}</section>`).join('');
+  }
+  function chooseTimeSlots(room, initial) {
+    return new Promise(resolve => {
+      const slots = roomTimeSlots(room);
+      let modal = $('pzlTimeModal');
+      if (!modal) {
+        modal = document.createElement('div'); modal.id = 'pzlTimeModal';
+        modal.style.cssText = 'position:fixed;inset:0;z-index:10060;background:#020617eF;display:flex;align-items:center;justify-content:center;padding:16px';
+        document.body.appendChild(modal);
+      }
+      const selected = new Set((Array.isArray(initial) ? initial : []).filter(x => slots.includes(x)));
+      modal.innerHTML = `<div style="width:min(100%,440px);max-height:85vh;overflow:auto;background:#142238;border:1px solid #475569;border-radius:16px;padding:18px;color:#fff"><h3 style="font-weight:800;font-size:18px">🕒 Chọn khung giờ điểm danh</h3><p style="color:#cbd5e1;font-size:13px;margin:8px 0 12px">Bạn có thể tích một hoặc nhiều khung giờ trước khi xác nhận.</p><div id="pzlTimeChoices">${slots.map((s,i)=>`<label style="display:flex;gap:10px;align-items:center;padding:11px;border:1px solid #475569;border-radius:10px;margin:7px 0"><input type="checkbox" data-time-index="${i}" ${selected.has(s)?'checked':''} style="width:18px;height:18px;accent-color:#22d3ee"><b>${h(s)}</b></label>`).join('')}</div><p id="pzlTimeError" style="color:#fca5a5;font-size:12px;display:none">Vui lòng chọn ít nhất một khung giờ.</p><div style="display:flex;gap:8px;margin-top:14px"><button type="button" data-time-confirm style="flex:1;background:#0e7490">XÁC NHẬN ĐIỂM DANH</button></div></div>`;
+      modal.onclick = ev => {
+        if (ev.target === modal || ev.target.closest('[data-time-cancel]')) return;
+        if (ev.target.closest('[data-time-confirm]')) {
+          const picked = [...modal.querySelectorAll('input[data-time-index]:checked')].map(x => slots[Number(x.dataset.timeIndex)]);
+          if (!picked.length) { modal.querySelector('#pzlTimeError').style.display = 'block'; return; }
+          modal.remove(); resolve(picked);
+        }
+      };
+    });
+  }
 
   const rpc = async (fn, args) => {
     const { data, error } = await sbClient.rpc(fn, args);
@@ -23,7 +79,7 @@
   };
   let warned = false, problem = '';
   const reason = e => /pz_lobby|could not find|does not exist|schema cache/i.test(String(e?.message || ''))
-    ? 'Máy chủ chưa được cài sảnh chờ. Chủ sân cần chạy database/26_peakzone_lobby_rpc.sql trong Supabase SQL Editor.'
+    ? 'Máy chủ chưa có đủ RPC cho sảnh và điểm danh theo giờ. Cần SQL26 và database/27_peakzone_multi_time_checkin.sql.'
     : 'Chưa kết nối được sảnh chờ: ' + String(e?.message || 'lỗi mạng');
   const fail = e => {
     problem = reason(e);
@@ -39,6 +95,8 @@
     const rows = await rpc('pz_lobby_list', args);
     if (rows?.status === 'unauthorized') throw new Error('Phiên đọc danh sách sảnh không hợp lệ hoặc đã hết hạn.');
     cache[String(code).toUpperCase()] = Array.isArray(rows) ? rows : [];
+    const mine = cache[String(code).toUpperCase()].find(e => e.id === me?.id);
+    if (mine && Array.isArray(mine.time_slots)) { me.timeSlots = mine.time_slots; keep(); }
     problem = ''; warned = false;
     return rows || [];
   }
@@ -119,13 +177,21 @@
     const phones = new Set(list.map(e => dg(e.phone)));
     const walkIns = state.players.filter(p => p.roomId === r.id && !p.left && p.approved !== false && !p.viaLobby && !phones.has(dg(p.phone)));
     const om = ownerMute.code === String(r.code).toUpperCase() ? ownerMute : { muted: new Set(), log: [] };
-    box.innerHTML = RULES + (problem ? `<p class="mb-2 font-bold" style="color:#fbbf24">${h(problem)}</p>` : '') + `<p class="font-bold text-sm text-white mb-2">⏳ Sảnh chờ: ${list.length + walkIns.length}/${h(r.maxSlots)} • ${getSmartQueue(r).length} trong hàng chờ</p>`
-      + list.map(e => `<div class="flex justify-between py-1 text-slate-200"><span>${h(e.name)}${om.muted.has(e.id) ? ' <b style="color:#f87171">🔇 Đã khóa mõm</b>' : ''}</span><span>${statusText(e, r)} <button type="button" data-mute="${h(e.id)}" data-on="${om.muted.has(e.id) ? '' : '1'}" class="px-2 py-1 rounded font-bold ${om.muted.has(e.id) ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${om.muted.has(e.id) ? 'MỞ KHÓA' : 'KHÓA MÕM'}</button></span></div>`).join('')
+    const ownerRows = entries => entries.map(e => `<div class="flex justify-between py-1 text-slate-200"><span>${h(e.name)}${om.muted.has(e.id) ? ' <b style="color:#f87171">🔇 Đã khóa mõm</b>' : ''}</span><span>${statusText(e, r)} <button type="button" data-mute="${h(e.id)}" data-on="${om.muted.has(e.id) ? '' : '1'}" class="px-2 py-1 rounded font-bold ${om.muted.has(e.id) ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">${om.muted.has(e.id) ? 'MỞ KHÓA' : 'KHÓA MÕM'}</button></span></div>`).join('');
+    let ownerDirectory = ownerRows(list);
+    if (ownerView === 'time') {
+      const groups = new Map(); list.forEach(e => (Array.isArray(e.time_slots) ? e.time_slots : []).forEach(slot => { if (!groups.has(slot)) groups.set(slot, []); groups.get(slot).push(e); }));
+      const configuredSlots = roomTimeSlots(r);
+      ownerDirectory = configuredSlots.map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${(groups.get(slot)||[]).length} người)</small></h4>${ownerRows(groups.get(slot)||[]) || '<p>Chưa có người đăng ký.</p>'}</section>`).join('') + [...groups.keys()].filter(slot => !configuredSlots.includes(slot)).map(slot => `<section class="pzl-time-group"><h4>${h(slot)} <small>(${groups.get(slot).length} người)</small></h4>${ownerRows(groups.get(slot))}</section>`).join('');
+    }
+    box.innerHTML = RULES + (problem ? `<p class="mb-2 font-bold" style="color:#fbbf24">${h(problem)}</p>` : '') + `<p class="font-bold text-sm text-white mb-2">⏳ Sảnh chờ: ${list.length + walkIns.length}/${h(r.maxSlots)} • ${getSmartQueue(r).length} trong hàng chờ</p><div class="pzl-view"><button type="button" data-owner-view="all" class="${ownerView==='all'?'on':''}">👥 Tất cả</button><button type="button" data-owner-view="time" class="${ownerView==='time'?'on':''}">🕒 Theo khung giờ</button></div>`
+      + ownerDirectory
       + walkIns.map(p => `<div class="flex justify-between items-center py-1 text-slate-200"><span>${h(p.name)} <span class="text-slate-500">(thêm tay)</span></span><button type="button" data-walk="${h(p.id)}" class="px-2 py-1 rounded font-bold ${p.manualReady ? 'bg-emerald-500/20 text-emerald-300' : 'pz-btn-sub'}">${p.manualReady ? '✓ Đang chờ ghép' : 'Sẵn sàng hộ'}</button></div>`).join('')
       + `<button type="button" data-log="1" class="mt-2 px-2 py-1 rounded font-bold pz-btn-sub">Lịch sử khóa mõm</button>`
       + (showLog ? om.log.map(l => `<div class="py-1 text-slate-300">${h(new Date(l.at).toLocaleString('vi-VN'))} • ${l.action === 'khoa' ? 'KHÓA' : 'MỞ KHÓA'} • ${h(l.name)} (${h(l.phone)})</div>`).join('') || '<p class="text-slate-400">Chưa có dữ liệu (cần nhập mã quản lý).</p>' : '');
     box.onclick = ev => {
       const d = ev.target.dataset;
+      if (d.ownerView) { ownerView = d.ownerView; return renderOwner(); }
       if (d.mute) return setMute(String(r.code).toUpperCase(), d.mute, !!d.on, ev.target);
       if (d.log) return toggleLog(String(r.code).toUpperCase());
       const id = d.walk; if (!id) return;
@@ -186,17 +252,29 @@
     if (blockedSession === key) return;
     joining = true;
     try {
+      const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === String(s.roomCode).toUpperCase());
+      if (!room) { toast('Không tìm thấy cấu hình khung giờ của phòng.', 'error'); return; }
       const old = saved();
       if (isMine(old, s)) {
         const p = await rpc('pz_lobby_ping', { p_token: old.token });
-        if (p.status === 'ok') { me = Object.assign(old, { ready: p.ready }); return await enter(); }
+        if (p.status === 'ok') {
+          const allowed = roomTimeSlots(room);
+          let selected = Array.isArray(old.timeSlots) ? old.timeSlots.filter(x => allowed.includes(x)) : null;
+          if (!selected || !selected.length) selected = await chooseTimeSlots(room, null);
+          if (!selected) return;
+          const upd = await rpc('pz_lobby_set_time_slots', { p_token: old.token, p_time_slots: selected });
+          if (upd.status !== 'ok') throw new Error('Không lưu được khung giờ điểm danh.');
+          me = Object.assign(old, { ready: p.ready, timeSlots: selected }); keep(); return await enter();
+        }
       }
-      const res = await rpc('pz_lobby_join', { p_court: s.courtCode, p_room: s.roomCode, p_phone: dg(s.phone), p_name: s.name || '', p_session_id: s.sessionId });
+      const selected = await chooseTimeSlots(room, old?.timeSlots);
+      if (!selected) return;
+      const res = await rpc('pz_lobby_join', { p_court: s.courtCode, p_room: s.roomCode, p_phone: dg(s.phone), p_name: s.name || '', p_session_id: s.sessionId, p_time_slots: selected });
       if (res.status !== 'ok') {
         blockedSession = key; toast(REFUSED[res.status] || 'Không điểm danh được.', 'error');
         clearPersistentGuestSession(); logout(true); return;
       }
-      me = { court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId, token: res.token, id: res.id, ready: res.ready };
+      me = { court: s.courtCode, room: s.roomCode, phone: dg(s.phone), sessionId: s.sessionId, token: res.token, id: res.id, ready: res.ready, timeSlots: selected };
       keep(); await enter();
     } catch (e) { fail(e); } finally { joining = false; }
   }
@@ -234,6 +312,18 @@
     }
     me.ready = p.ready;
     await refresh();
+  }
+  async function editMyTimeSlots() {
+    if (!me) return;
+    const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === me.room);
+    const selected = await chooseTimeSlots(room, me.timeSlots);
+    if (!selected) return;
+    try {
+      const res = await rpc('pz_lobby_set_time_slots', { p_token: me.token, p_time_slots: selected });
+      if (res.status !== 'ok') throw new Error('Không lưu được khung giờ.');
+      me.timeSlots = selected; keep(); await refresh();
+      toast('Đã cập nhật khung giờ điểm danh.', 'success');
+    } catch (e) { toast('Không cập nhật được khung giờ: ' + (e?.message || 'lỗi máy chủ'), 'error'); }
   }
   async function setReady(on) {
     try {
@@ -295,7 +385,7 @@
       }
       if (history) renderChat();
     } catch (e) {
-      if (/could not find|does not exist|schema cache/i.test(String(e?.message || ''))) { noServer = true; toast('Chưa cài chat/khóa mõm: chủ sân cần chạy database/21_owner_room_creation_guard.sql và database/26_peakzone_lobby_rpc.sql.', 'error'); }
+      if (/could not find|does not exist|schema cache/i.test(String(e?.message || ''))) { noServer = true; toast('Chưa cài đủ RPC lobby/chat: chủ sân cần kiểm tra SQL21, SQL26 và SQL27.', 'error'); }
       else console.warn('[PeakZone lobby]', e);
     } finally { pulling = false; }
   }
@@ -464,7 +554,6 @@
     el.querySelector('video').muted = id === 'me'; el.media = media; el.label = name;
     paint(el);
   }
-
   function makePeer(id, name) {
     // Reuse peer đang tồn tại để không làm mất signaling state / ICE queue.
     const current = peers.get(id);
@@ -594,7 +683,7 @@
     $('pzlHint').textContent = me.ready ? 'Bạn đang trong hàng chờ. Hệ thống sẽ tự ghép trận.' : 'Bạn đã điểm danh và có slot. Chưa bấm bắt đầu thì không bị ghép trận.';
     const court = room && state.matches.find(m => m.roomId === room.id && [...m.teamA, ...m.teamB].some(id => dg(getPlayer(id)?.phone) === me.phone));
     if (court) $('pzlHint').textContent = `Đến lượt bạn: ra ${court.courtName}!`;
-    $('pzlMembers').innerHTML = list.map((e, i) => `<div class="row"><span>${i + 1}. ${h(e.name)}${e.id === me.id ? ' (bạn)' : ''}${muted.has(e.id) ? ' 🔇 Đã khóa' : ''}</span>${room ? statusText(e, room) : ''}</div>`).join('');
+    $('pzlMembers').innerHTML = `<div class="pzl-view"><button type="button" data-member-view="all" class="${memberView === 'all' ? 'on' : ''}">👥 Tất cả</button><button type="button" data-member-view="time" class="${memberView === 'time' ? 'on' : ''}">🕒 Theo khung giờ</button><button type="button" data-member-edit="1">Sửa giờ của tôi</button></div>` + renderMemberRows(list, room, memberView);
     renderGames();
   }
   function build() {
@@ -602,7 +691,7 @@
     const css = document.createElement('style');
     css.textContent = `#pzl{position:fixed;inset:0;z-index:10001;background:#0f172a;color:#e2e8f0;display:flex;flex-direction:column;font-size:14px}#pzl[hidden],#pzl [hidden]{display:none!important}
 #pzl>*{width:100%;max-width:560px;margin-inline:auto;box-sizing:border-box;padding-inline:12px}#pzl button{background:#263449;color:#fff;border-radius:10px;padding:8px 12px;font-weight:700;min-height:36px}#pzl button.go{background:#0e7490}#pzl button.bad{background:#be123c}
-#pzl .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #263449}#pzl .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#713f12;padding:8px;border-radius:10px;margin:6px 0}#pzl p{margin:6px 0;color:#94a3b8}
+#pzl .pzl-view{display:flex;gap:8px;margin:8px 0}#pzl .pzl-view button.on{background:#0e7490}#pzl .pzl-time-group{border:1px solid #334155;border-radius:12px;padding:10px;margin:10px 0}#pzl .pzl-time-group h4{font-weight:800;color:#67e8f9;margin-bottom:6px}#pzl .pzl-time-group h4 small{color:#94a3b8;font-weight:500}#pzl .row{justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #263449}#pzl .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#713f12;padding:8px;border-radius:10px;margin:6px 0}#pzl p{margin:6px 0;color:#94a3b8}
 #pzl .start{width:100%;background:#65a30d;font-size:18px;padding:14px}#pzl .start.on{background:#475569;font-size:14px}#pzl nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding-block:6px}#pzl nav button{padding:6px 2px;font-size:11px;line-height:1.3}#pzl nav button.on{background:#0891b2}#pzl nav button.new::after{content:' •';color:#f87171}
 #pzl main{flex:1;overflow:auto;padding-bottom:16px}#pzl .board{display:grid;width:min(100%,62vh);margin:8px auto;gap:1px;background:#92400e}#pzl .board.chess{grid-template-columns:repeat(8,1fr)}#pzl .board.xiangqi{grid-template-columns:repeat(9,1fr);width:min(100%,56vh)}
 #pzl .board button{aspect-ratio:1;padding:0;min-height:0;min-width:0;border-radius:0;background:#f0d9b5;display:flex;align-items:center;justify-content:center;font-size:min(8vw,36px);line-height:1}#pzl .board button.dk{background:#b58863}#pzl .board button.sel{background:#facc15}#pzl .board button.to{box-shadow:inset 0 0 0 4px #16a34a}
@@ -622,6 +711,9 @@
       const b = ev.target.closest('button'); if (!b || !me) return;
       const d = b.dataset;
       if (d.tab) show(d.tab);
+      else if (d.memberView) { memberView = d.memberView; renderPanel(); }
+      else if (d.memberEdit) editMyTimeSlots();
+      else if (d.ownerView) { ownerView = d.ownerView; renderOwner(); }
       else if (d.do === 'hide') el.hidden = true;
       else if (d.do === 'leave') leave();
       else if (d.do === 'start') setReady(!me.ready);
