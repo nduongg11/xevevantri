@@ -1,0 +1,69 @@
+/* PeakZone 21: phiên quản lý của chủ sân do máy chủ cấp (database/21_khoa_mom_va_quyen_phong.sql). */
+(function () {
+  'use strict';
+  const KEY = 'pz_owner_token_v1';
+  const read = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
+  let mem = read();
+  const missing = e => /could not find|does not exist|schema cache/i.test(String(e?.message || ''));
+  const token = () => (mem && mem.court === courtKey() ? mem.token : null);
+  const forget = () => { mem = null; try { sessionStorage.removeItem(KEY); } catch (e) {} };
+  const call = async (fn, args) => {
+    const { data, error } = await sbClient.rpc(fn, args);
+    if (error) throw error;
+    if (data?.status === 'unauthorized') forget();
+    return data;
+  };
+  // Trả về token; 'absent' nếu máy chủ chưa cài SQL 21; null nếu chưa xác thực được.
+  async function login() {
+    if (session?.role !== 'admin') return null;
+    if (token()) return token();
+    const code = prompt('Nhập MÃ QUẢN LÝ CHỦ SÂN (mã đặt trong Supabase):');
+    if (!code) return null;
+    try {
+      const r = await call('pz_owner_login', { p_court: courtKey(), p_code: code });
+      if (r.status === 'ok') {
+        mem = { court: courtKey(), token: r.token };
+        try { sessionStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) {}
+        return r.token;
+      }
+      toast({ not_set: 'Chưa đặt mã quản lý. Xem lệnh ở cuối file SQL 21.', blocked: 'Sai quá nhiều lần, thử lại sau 15 phút.' }[r.status] || 'Sai mã quản lý.', 'error');
+    } catch (e) {
+      if (missing(e)) return 'absent';
+      toast('Không xác thực được với máy chủ, thử lại.', 'error');
+    }
+    return null;
+  }
+  window.PZOwner = { token, login, call };
+
+  const baseCreate = handleCreateRoom;
+  handleCreateRoom = async function (e) {
+    e.preventDefault();
+    if (guardAdmin()) return;
+    if (await login()) baseCreate(e);
+  };
+
+  // Trước mỗi lần đồng bộ: xin giấy phép cho các phòng chưa có trên máy chủ.
+  const basePush = pushNow;
+  pushNow = async function () {
+    if (session?.role === 'admin' && token()) {
+      const known = new Set((lastSyncedState?.rooms || []).map(r => r.id + '|' + r.code));
+      const fresh = (state.rooms || []).filter(r => !known.has(r.id + '|' + r.code)).map(r => ({ id: r.id, code: String(r.code) }));
+      if (fresh.length) {
+        try {
+          if ((await call('pz_room_permit_add', { p_owner: token(), p_rooms: fresh })).status !== 'ok')
+            toast('Phiên quản lý đã hết hạn. Hãy tạo lại phòng để nhập mã.', 'error');
+        } catch (err) {
+          if (!missing(err)) { pushTimer = setTimeout(pushNow, 5000); return; }   // lỗi mạng: chưa đẩy, tránh mất phòng
+        }
+      }
+    }
+    return basePush.apply(this, arguments);
+  };
+
+  // Máy khách xác nhận tỉ số không được tự ghép trận (trước đây hiện lỗi "Chỉ chủ sân...").
+  const basePair = autoPairMatch;
+  autoPairMatch = function () { if (isGuest()) return; return basePair.apply(this, arguments); };
+
+  const baseLogout = logout;
+  logout = function () { forget(); return baseLogout.apply(this, arguments); };
+})();
