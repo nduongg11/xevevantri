@@ -17,7 +17,7 @@
   async function login() {
     if (session?.role !== 'admin') return null;
     if (token()) return token();
-    const code = prompt('Nhập MÃ QUẢN LÝ CHỦ SÂN (mã đặt trong Supabase):');
+    const code = prompt('Nhập mật khẩu chủ sân:');
     if (!code) return null;
     try {
       const r = await call('pz_owner_login', { p_court: courtKey(), p_code: code });
@@ -35,25 +35,55 @@
   }
   window.PZOwner = { token, login, call };
 
+  const keep = t => { mem = { court: courtKey(), token: t }; try { sessionStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) {} };
+  const fail = st => toast({ blocked: 'Sai quá nhiều lần, thử lại sau 15 phút.', not_set: 'Chưa đặt mật khẩu chủ sân trong Supabase.' }[st] || 'Email hoặc mật khẩu không đúng.', 'error');
+  window.pzOwnerAuth = async function (email, password) {
+    try {
+      const r = await call('pz_owner_auth', { p_court: courtKey(), p_email: email, p_code: password });
+      if (r.status !== 'ok') { fail(r.status); return false; }
+      keep(r.token); return true;
+    } catch (e) { toast('Không xác thực được với máy chủ, thử lại.', 'error'); return false; }
+  };
+  window.pzOwnerChange = async function (email, password) {
+    const current = prompt('Nhập mật khẩu HIỆN TẠI để xác nhận:');
+    if (!current) return false;
+    try {
+      const r = await call('pz_owner_change', { p_owner: token(), p_current: current.trim(), p_email: email, p_new: password });
+      if (r.status !== 'ok') { toast('Không đổi được: kiểm tra mật khẩu hiện tại hoặc đăng nhập lại.', 'error'); return false; }
+      keep(r.token); return true;
+    } catch (e) { toast('Không kết nối được máy chủ.', 'error'); return false; }
+  };
+
   const baseCreate = handleCreateRoom;
   handleCreateRoom = async function (e) {
     e.preventDefault();
     if (guardAdmin()) return;
-    if (await login()) baseCreate(e);
+    const auth = await login();
+    if (auth && auth !== 'absent') baseCreate(e);
+    else if (auth === 'absent') toast('Máy chủ chưa cài SQL quản lý phòng. Chưa thể tạo phòng an toàn; hãy cài SQL 21 trước.', 'error');
   };
 
   // Trước mỗi lần đồng bộ: xin giấy phép cho các phòng chưa có trên máy chủ.
   const basePush = pushNow;
   pushNow = async function () {
-    if (session?.role === 'admin' && token()) {
+    if (session?.role === 'admin') {
       const known = new Set((lastSyncedState?.rooms || []).map(r => r.id + '|' + r.code));
       const fresh = (state.rooms || []).filter(r => !known.has(r.id + '|' + r.code)).map(r => ({ id: r.id, code: String(r.code) }));
       if (fresh.length) {
+        if (!token()) {
+          toast('Cần xác thực chủ sân trước khi đồng bộ phòng mới.', 'error');
+          return;
+        }
         try {
-          if ((await call('pz_room_permit_add', { p_owner: token(), p_rooms: fresh })).status !== 'ok')
-            toast('Phiên quản lý đã hết hạn. Hãy tạo lại phòng để nhập mã.', 'error');
+          const permit = await call('pz_room_permit_add', { p_owner: token(), p_rooms: fresh });
+          if (permit?.status !== 'ok') {
+            toast('Không cấp được quyền tạo phòng. Hãy đăng nhập lại mã quản lý.', 'error');
+            return;
+          }
         } catch (err) {
-          if (!missing(err)) { pushTimer = setTimeout(pushNow, 5000); return; }   // lỗi mạng: chưa đẩy, tránh mất phòng
+          if (missing(err)) toast('Máy chủ chưa cài SQL 21 bảo vệ tạo phòng. Chưa đồng bộ phòng mới.', 'error');
+          else { pushTimer = setTimeout(pushNow, 5000); return; } // lỗi mạng: giữ nguyên dữ liệu chờ thử lại
+          return;
         }
       }
     }

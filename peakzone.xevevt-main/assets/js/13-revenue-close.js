@@ -62,47 +62,24 @@
   function recompute() {
     if (!cur) return;
     const g = id => parseMoney(document.getElementById(id)?.value);
-    const roomTotal = Math.max(0, num(cur.roomCollected));
-    const roomTransfer = Math.min(roomTotal, Math.max(0, num(cur.roomOnline)));
-    const roomCash = Math.max(0, g('pzcRoomCash'));
-    const bkC = Math.max(0, g('pzcBkCash')), bkT = Math.max(0, g('pzcBkTransfer'));
-    const msC = Math.max(0, g('pzcMsCash')), msT = Math.max(0, g('pzcMsTransfer'));
-    const bkTotal = Math.max(0, num(cur.booking)), msTotal = Math.max(0, num(cur.membership));
-    const roomOver = Math.max(0, roomCash + roomTransfer - roomTotal);
-    const bkOver = Math.max(0, bkC + bkT - bkTotal);
-    const msOver = Math.max(0, msC + msT - msTotal);
-    const roomUnknown = Math.max(0, roomTotal - roomCash - roomTransfer);
-    const bkUnknown = Math.max(0, bkTotal - bkC - bkT);
-    const msUnknown = Math.max(0, msTotal - msC - msT);
-    const transfer = roomTransfer + bkT + msT;
-    const cashIn = roomCash + bkC + msC;
-    const unclassified = roomUnknown + bkUnknown + msUnknown;
+    const bkT = Math.min(Math.max(0, g('pzcBkTransfer')), Math.max(0, cur.booking));
+    const msT = Math.min(Math.max(0, g('pzcMsTransfer')), Math.max(0, cur.membership));
+    const transfer = cur.roomOnline + bkT + msT;
+    const cashIn = cur.collected - transfer;
     const opening = g('pzcOpening');
     const cashExpected = opening + cashIn - cur.expenses;
     const countedStr = document.getElementById('pzcCounted').value.trim();
     const counted = g('pzcCounted');
     const diff = counted - cashExpected;
-    const invalid = roomOver + bkOver + msOver > 0;
-    cur.calc = { roomCash, roomTransfer, bkC, bkT, msC, msT, roomUnknown, bkUnknown, msUnknown, transfer, cashIn, unclassified, opening, cashExpected, counted, diff, hasCount: countedStr !== '', invalid };
+    cur.calc = { bkT, msT, transfer, cashIn, opening, cashExpected, counted, diff, hasCount: countedStr !== '' };
     const _tt = document.getElementById('pzTopTransfer'), _tc = document.getElementById('pzTopCash');
     if (_tt) _tt.textContent = money(transfer); if (_tc) _tc.textContent = money(cashIn);
-    const parts = [
-      row('Chuyển khoản / QR đã xác nhận (vé + nước)', money(roomTransfer), 'text-[#22d3ee]'),
-      row('Tiền mặt vé + nước do chủ sân xác nhận', money(roomCash), 'text-emerald-400'),
-      row('Đặt sân • tiền mặt / chuyển khoản', `${money(bkC)} / ${money(bkT)}`),
-      row('Thành viên • tiền mặt / chuyển khoản', `${money(msC)} / ${money(msT)}`),
-      row('Chưa xác định phương thức', money(unclassified), unclassified ? 'text-amber-300' : 'text-slate-400'),
-      row('Tổng chuyển khoản / QR', money(transfer), 'text-[#22d3ee]'),
-      row('Tổng tiền mặt trong ca', money(cashIn), 'text-emerald-400'),
-      row('+ Quỹ đầu ca', money(opening)), row('− Chi phí trong ca', money(cur.expenses), 'text-rose-300'),
-      row('Tiền mặt hệ thống tính', money(cashExpected), 'text-[#2dd4bf]')
-    ];
-    if (invalid) parts.push('<p class="text-xs text-rose-400 font-bold">Số tiền phân bổ đang vượt số tiền thực thu ở một nguồn. Hãy kiểm tra lại.</p>');
-    else if (unclassified) parts.push(`<p class="text-xs text-amber-300">Còn ${money(unclassified)} chưa rõ phương thức. Chủ sân có thể tiếp tục chốt; khoản này sẽ được lưu riêng và không cộng vào két hoặc chuyển khoản.</p>`);
-    parts.push(cur.calc.hasCount ? row('Chênh lệch (kiểm đếm − hệ thống)', (diff > 0 ? '+' : '') + money(diff), diff === 0 ? 'text-emerald-400' : diff > 0 ? 'text-amber-300' : 'text-rose-400') + `<p class="text-[11px] ${diff === 0 ? 'text-emerald-400' : 'text-amber-300'}">${diff === 0 ? '✓ Khớp tiền' : diff > 0 ? 'Thừa tiền so với hệ thống' : 'Thiếu tiền so với hệ thống'}</p>` : '<p class="text-[11px] text-slate-500">Nhập tiền mặt đếm được để đối soát.</p>');
-    document.getElementById('pzCashBox').innerHTML = parts.join('');
-    const confirmBtn = document.getElementById('pzcConfirm');
-    if (confirmBtn) { confirmBtn.disabled = invalid; confirmBtn.style.opacity = invalid ? '.45' : '1'; }
+    document.getElementById('pzCashBox').innerHTML =
+      row('Thu qua chuyển khoản / QR', money(transfer), 'text-[#22d3ee]') +
+      row('Thu tiền mặt trong ca', money(cashIn), 'text-emerald-400') +
+      row('+ Quỹ đầu ca', money(opening)) + row('− Chi phí trong ca', money(cur.expenses), 'text-rose-300') +
+      row('Tiền mặt hệ thống tính', money(cashExpected), 'text-[#2dd4bf]') +
+      (cur.calc.hasCount ? row('Chênh lệch (kiểm đếm − hệ thống)', (diff > 0 ? '+' : '') + money(diff), diff === 0 ? 'text-emerald-400' : diff > 0 ? 'text-amber-300' : 'text-rose-400') + `<p class="text-[11px] ${diff === 0 ? 'text-emerald-400' : 'text-amber-300'}">${diff === 0 ? '✓ Khớp tiền' : diff > 0 ? 'Thừa tiền so với hệ thống' : 'Thiếu tiền so với hệ thống'}</p>` : '<p class="text-[11px] text-slate-500">Nhập tiền mặt đếm được để đối soát.</p>');
   }
   window.pzCloseRecompute = recompute;
 
@@ -118,21 +95,13 @@
         <div class="border-t border-[#40516a] my-1"></div>
         ${row('Tổng doanh thu ca', money(c.revenue), 'text-[#2dd4bf]')}${row('Đã thu thực tế', money(c.collected), 'text-emerald-400')}
         <div class="flex justify-between py-1 text-sm"><span class="text-slate-400">↳ Chuyển khoản / QR</span><b id="pzTopTransfer" class="font-mono text-[#22d3ee]">${money(c.roomOnline)}</b></div>
-        <div class="flex justify-between py-1 text-sm"><span class="text-slate-400">↳ Tiền mặt đã xác nhận</span><b id="pzTopCash" class="font-mono text-slate-200">${money(0)}</b></div>
+        <div class="flex justify-between py-1 text-sm"><span class="text-slate-400">↳ Tiền mặt</span><b id="pzTopCash" class="font-mono text-slate-200">${money(c.collected - c.roomOnline)}</b></div>
         ${row('Chi phí trong ca', '− ' + money(c.expenses), 'text-rose-300')}${row('Doanh thu thuần (đã thu − chi phí)', money(c.collected - c.expenses), 'text-[#2dd4bf]')}
         ${expList ? '<div class="mt-1">' + expList + '</div>' : ''}
       </div>
-      <div class="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
-        <b class="text-xs text-amber-200">XÁC NHẬN PHƯƠNG THỨC THANH TOÁN</b>
-        <p class="text-[11px] text-slate-400">Hệ thống chỉ tự nhận chuyển khoản đã xác nhận qua webhook. Với các khoản chưa rõ, chủ sân nhập số tiền mặt và chuyển khoản; phần còn lại được ghi là chưa xác định, không tự mặc định.</p>
-        ${row('Vé + nước: chuyển khoản đã xác nhận', money(c.roomOnline), 'text-[#22d3ee]')}
-        ${inp('pzcRoomCash', 'Vé + nước: tiền mặt chủ sân xác nhận', 0, `Tổng khoản thu phòng: ${money(c.roomCollected)}; phần chưa phân loại sẽ hiện bên dưới.`)}
-        ${inp('pzcBkCash', 'Đặt sân: tiền mặt', 0, `Tổng đã thu đặt sân trong ca: ${money(c.booking)}`)}
-        ${inp('pzcBkTransfer', 'Đặt sân: chuyển khoản', 0, '')}
-        ${inp('pzcMsCash', 'Thành viên: tiền mặt', 0, `Tổng đã thu thành viên trong ca: ${money(c.membership)}`)}
-        ${inp('pzcMsTransfer', 'Thành viên: chuyển khoản', 0, '')}
-      </div>
       <div class="grid grid-cols-2 gap-2">
+        ${inp('pzcBkTransfer', 'Đặt sân: trong đó chuyển khoản', 0, 'Phần còn lại tính tiền mặt')}
+        ${inp('pzcMsTransfer', 'Thành viên: trong đó chuyển khoản', 0, '')}
         ${inp('pzcOpening', 'Quỹ tiền mặt đầu ca', c.opening, 'Mặc định = tiền để lại ca trước')}
         ${inp('pzcCounted', 'Tiền mặt đếm được trong két', '', 'Để trống nếu chưa kiểm đếm')}
         ${inp('pzcKept', 'Tiền để lại két cho ca sau', 0, '')}
@@ -140,7 +109,7 @@
       </div>
       <div id="pzCashBox" class="rounded-lg border border-[#40516a] p-3"></div>${warn}
       <p class="text-[11px] text-slate-500">Ca sau khi chốt sẽ bị <b>khóa</b>: muốn sửa/xóa/mở lại phải nhập PIN và được ghi vào Audit Log. Tồn kho cuối ca chuyển thành tồn đầu ca mới.</p>
-      <div class="flex gap-2 justify-end"><button onclick="pzCloseCancel()" class="pz-btn-sub px-4 py-2 rounded-lg text-xs font-bold">Hủy</button><button id="pzcConfirm" onclick="pzCloseConfirm()" class="pz-btn-lime px-4 py-2 rounded-lg text-xs">Chốt ca & in phiếu</button></div></div>`;
+      <div class="flex gap-2 justify-end"><button onclick="pzCloseCancel()" class="pz-btn-sub px-4 py-2 rounded-lg text-xs font-bold">Hủy</button><button onclick="pzCloseConfirm()" class="pz-btn-lime px-4 py-2 rounded-lg text-xs">Chốt ca & in phiếu</button></div></div>`;
     m.style.display = 'block';
     m.querySelectorAll('input').forEach(i => i.addEventListener('input', recompute));
     recompute();
@@ -150,8 +119,6 @@
   window.pzCloseConfirm = function () {
     if (guardAdmin() || !cur) return; recompute();
     const c = cur, k = c.calc;
-    if (k.invalid) { toast('Số tiền phân bổ vượt tổng thực thu. Hãy kiểm tra lại.', 'error'); return; }
-    if (k.unclassified > 0 && !confirm(`Còn ${money(k.unclassified)} chưa xác định tiền mặt hay chuyển khoản. Khoản này sẽ được lưu riêng, không cộng vào két hoặc tổng chuyển khoản. Bạn vẫn muốn chốt ca?`)) return;
     if (k.hasCount && k.diff !== 0 && !document.getElementById('pzcNote').value.trim() && !confirm(`Tiền mặt ${k.diff > 0 ? 'thừa' : 'thiếu'} ${money(Math.abs(k.diff))}. Chốt mà không ghi lý do?`)) return;
     const kept = Math.max(0, parseMoney(document.getElementById('pzcKept').value));
     const note = document.getElementById('pzcNote').value.trim().slice(0, 200);
@@ -163,7 +130,7 @@
       byRoom: Object.entries(now.byRoom).map(([id, v]) => ({ id, code: v.code, revenue: v.revenue, collected: v.collected })),
       stock: state.waterProducts.map(w => ({ name: w.name, qty: stockOf(w) })), archived: 0,
       src: { room: c.roomRevenue, roomCollected: c.roomCollected, booking: c.booking, membership: c.membership },
-      transfer: k.transfer, cashIn: k.cashIn, unclassified: k.unclassified, methodBreakdown: { room: { cash: k.roomCash, transfer: k.roomTransfer, unknown: k.roomUnknown }, booking: { cash: k.bkC, transfer: k.bkT, unknown: k.bkUnknown }, membership: { cash: k.msC, transfer: k.msT, unknown: k.msUnknown } }, expenses: c.expenses, net: c.collected - c.expenses,
+      transfer: k.transfer, cashIn: k.cashIn, expenses: c.expenses, net: c.collected - c.expenses,
       expList: c.exps.map(e => ({ date: String(e.date || ''), title: String(e.title || e.category || '').slice(0, 60), amount: num(e.amount) })),
       expIds: c.exps.map(e => e.id),
       cashOpening: k.opening, cashExpected: k.cashExpected, cashCounted: k.hasCount ? k.counted : null, cashDiff: k.hasCount ? k.diff : null, cashKept: kept,
@@ -234,7 +201,7 @@
       ['PHIẾU CHỐT CA', state.settings.venueName || 'PeakZone'], ['Thời điểm chốt', s.time], ['Người chốt', s.closedBy || ''], ['Trạng thái', s.locked ? 'Đã khóa' : 'Đang mở'], [],
       ['DOANH THU THEO NGUỒN', 'Số tiền (đ)'], ['Vé + nước (phòng chơi)', src.room], ['Đặt sân (đã thu)', src.booking], ['Gói thành viên (đã thu)', src.membership],
       ['Tổng doanh thu ca', s.revenue], ['Đã thu thực tế', s.collected], ['Chưa thu (chuyển ca sau)', s.due], [],
-      ['PHƯƠNG THỨC THU', ''], ['Chuyển khoản / QR', s.transfer ?? ''], ['Tiền mặt', s.cashIn ?? ''], ['Chưa xác định phương thức', s.unclassified ?? 0], [],
+      ['PHƯƠNG THỨC THU', ''], ['Chuyển khoản / QR', s.transfer ?? ''], ['Tiền mặt', s.cashIn ?? ''], [],
       ['CHI PHÍ', ''], ...((s.expList || []).map(e => [(e.date ? e.date + ' - ' : '') + e.title, e.amount])), ['Tổng chi phí', s.expenses ?? 0],
       ['DOANH THU THUẦN (thu − chi)', s.net ?? (s.collected - num(s.expenses))], [],
       ['ĐỐI SOÁT TIỀN MẶT', ''], ['Quỹ đầu ca', s.cashOpening ?? ''], ['Tiền mặt hệ thống tính', s.cashExpected ?? ''], ['Tiền mặt đếm được', s.cashCounted ?? 'Chưa kiểm đếm'],
@@ -369,8 +336,8 @@ button[class*="bg-lime-"], button[class*="bg-emerald-"], a[class*="bg-lime-"], a
   };
   window.pzExportAllShiftsXls = function () {
     if (guardAdmin()) return;
-    const head = ['Thời điểm', 'Doanh thu', 'Vé+nước', 'Đặt sân', 'Thành viên', 'Đã thu', 'Chuyển khoản', 'Tiền mặt', 'Chưa xác định', 'Chi phí', 'Doanh thu thuần', 'Tiền mặt hệ thống', 'Kiểm đếm', 'Chênh lệch', 'Khóa', 'Ghi chú'];
-    const rows = state.shifts.map(s => { const x = s.src || {}; return [s.time, s.revenue, x.room ?? s.revenue, x.booking ?? 0, x.membership ?? 0, s.collected, s.transfer ?? '', s.cashIn ?? '', s.unclassified ?? '', s.expenses ?? 0, s.net ?? '', s.cashExpected ?? '', s.cashCounted ?? '', s.cashDiff ?? '', s.locked ? 'Khóa' : '', s.note || '']; });
+    const head = ['Thời điểm', 'Doanh thu', 'Vé+nước', 'Đặt sân', 'Thành viên', 'Đã thu', 'Chuyển khoản', 'Tiền mặt', 'Chi phí', 'Doanh thu thuần', 'Tiền mặt hệ thống', 'Kiểm đếm', 'Chênh lệch', 'Khóa', 'Ghi chú'];
+    const rows = state.shifts.map(s => { const x = s.src || {}; return [s.time, s.revenue, x.room ?? s.revenue, x.booking ?? 0, x.membership ?? 0, s.collected, s.transfer ?? '', s.cashIn ?? '', s.expenses ?? 0, s.net ?? '', s.cashExpected ?? '', s.cashCounted ?? '', s.cashDiff ?? '', s.locked ? 'Khóa' : '', s.note || '']; });
     const t = [head, ...rows].map((r, i) => `<tr>${r.map(v => i ? `<td>${esc(v)}</td>` : `<th>${esc(v)}</th>`).join('')}</tr>`).join('');
     downloadXls(`<html><head><meta charset="utf-8"></head><body><table border="1">${t}</table>
 
@@ -446,7 +413,6 @@ button[class*="bg-lime-"], button[class*="bg-emerald-"], a[class*="bg-lime-"], a
         <td class="py-1.5 px-2 text-right font-mono">${money(s.revenue)}</td><td class="py-1.5 px-2 text-right font-mono text-emerald-400">${money(s.collected)}</td>
         <td class="py-1.5 px-2 text-right font-mono text-[#22d3ee]">${s.transfer != null ? money(s.transfer) : '—'}</td>
         <td class="py-1.5 px-2 text-right font-mono text-slate-200">${s.cashIn != null ? money(s.cashIn) : '—'}</td>
-        <td class="py-1.5 px-2 text-right font-mono text-amber-300">${s.unclassified != null ? money(s.unclassified) : '—'}</td>
         <td class="py-1.5 px-2 text-right font-mono text-rose-300">${s.expenses != null ? money(s.expenses) : '—'}</td>
         <td class="py-1.5 px-2 text-right font-mono text-[#2dd4bf]">${s.net != null ? money(s.net) : '—'}</td>
         <td class="py-1.5 px-2 text-right font-mono ${diff == null ? 'text-slate-500' : diff === 0 ? 'text-emerald-400' : 'text-amber-300'}">${diff == null ? '—' : (diff > 0 ? '+' : '') + money(diff)}</td>
@@ -458,12 +424,12 @@ button[class*="bg-lime-"], button[class*="bg-emerald-"], a[class*="bg-lime-"], a
           <button onclick="deleteShift('${esc(s.id)}')" class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">Xóa</button></td></tr>`;
     }).join('');
     const html = `<div class="pz-card p-4 md:col-span-3 overflow-x-auto"><div class="flex justify-between items-center mb-2 flex-wrap gap-2"><h3 class="font-bold text-white text-sm">Lịch sử chốt ca (khóa, đối soát, chi phí)</h3><button onclick="pzExportAllShiftsXls()" class="pz-btn-sub px-3 py-1.5 rounded-lg text-xs font-bold">📊 Xuất Excel</button></div>
-      ${rows ? `<table class="w-full text-xs text-left min-w-[980px]"><thead class="text-slate-400 border-b border-[#40516a]"><tr><th class="py-1.5 px-2">Thời điểm</th>${th('Doanh thu')}${th('Đã thu')}${th('Chuyển khoản')}${th('Tiền mặt')}${th('Chưa rõ')}${th('Chi phí')}${th('Thuần')}${th('Chênh tiền mặt')}<th class="py-1.5 px-2 text-center">Thao tác</th></tr></thead><tbody class="divide-y divide-[#40516a]/60">${rows}</tbody></table>` : '<p class="text-xs text-slate-500">Chưa có ca nào được chốt.</p>'}</div>`;
+      ${rows ? `<table class="w-full text-xs text-left min-w-[900px]"><thead class="text-slate-400 border-b border-[#40516a]"><tr><th class="py-1.5 px-2">Thời điểm</th>${th('Doanh thu')}${th('Đã thu')}${th('Chuyển khoản')}${th('Tiền mặt')}${th('Chi phí')}${th('Thuần')}${th('Chênh tiền mặt')}<th class="py-1.5 px-2 text-center">Thao tác</th></tr></thead><tbody class="divide-y divide-[#40516a]/60">${rows}</tbody></table>` : '<p class="text-xs text-slate-500">Chưa có ca nào được chốt.</p>'}</div>`;
     const sum = `<div class="pz-card p-4 md:col-span-3"><h3 class="font-bold text-white text-sm mb-2">Ca đang mở — tổng hợp mọi nguồn thu</h3><div class="grid grid-cols-2 md:grid-cols-6 gap-3 text-xs">
       <div><p class="text-slate-400">Vé + nước</p><b class="text-white">${money(c.roomRevenue)}</b></div><div><p class="text-slate-400">Đặt sân (thu mới)</p><b class="text-white">${money(c.booking)}</b></div>
       <div><p class="text-slate-400">Thành viên (thu mới)</p><b class="text-white">${money(c.membership)}</b></div><div><p class="text-slate-400">Chi phí</p><b class="text-rose-300">${money(c.expenses)}</b></div>
       <div><p class="text-slate-400">Thuần (thu − chi)</p><b class="text-[#2dd4bf]">${money(c.collected - c.expenses)}</b></div>
-      <div><p class="text-slate-400">Chuyển khoản vé/nước (đã xác nhận)</p><b class="text-[#22d3ee]">${money(c.roomOnline)}</b></div><div><p class="text-slate-400">Chưa phân loại (cần chủ sân xác nhận)</p><b class="text-amber-300">${money(Math.max(0,c.collected-c.roomOnline))}</b></div></div>
+      <div><p class="text-slate-400">Chuyển khoản vé/nước (tạm tính)</p><b class="text-[#22d3ee]">${money(c.roomOnline)}</b></div></div>
       <p class="text-[10px] text-slate-500 mt-2">Số chuyển khoản gồm cả đặt sân/thành viên được chốt chính xác khi bấm "Chốt ca".</p></div>`;
     if (cards[0]) cards[0].closest('.pz-card').outerHTML = html; else box.insertAdjacentHTML('beforeend', html);
     box.insertAdjacentHTML('afterbegin', sum);
@@ -474,7 +440,7 @@ button[class*="bg-lime-"], button[class*="bg-emerald-"], a[class*="bg-lime-"], a
   normalizeState = function (raw) {
     const st = _origNorm(raw);
     (st.shifts || []).forEach(sh => {
-      ['transfer', 'cashIn', 'unclassified', 'expenses', 'net', 'cashOpening', 'cashExpected', 'cashKept'].forEach(k => { if (sh[k] != null) sh[k] = num(sh[k]); });
+      ['transfer', 'cashIn', 'expenses', 'net', 'cashOpening', 'cashExpected', 'cashKept'].forEach(k => { if (sh[k] != null) sh[k] = num(sh[k]); });
       ['cashCounted', 'cashDiff'].forEach(k => { if (sh[k] != null) sh[k] = num(sh[k]); });
       sh.locked = !!sh.locked; sh.note = String(sh.note || '').slice(0, 200);
       if (!Array.isArray(sh.history)) sh.history = []; else sh.history = sh.history.slice(-30);

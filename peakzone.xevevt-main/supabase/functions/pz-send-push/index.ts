@@ -91,20 +91,19 @@ Deno.serve(async (req) => {
     const { data: stateRow, error: stateError } = await db.from('peakzone_state').select('data').eq('court_code', courtCode).maybeSingle();
     if (stateError || !stateRow?.data) return json({ error: 'Không xác minh được cấu hình chủ sân trên máy chủ.' }, 403);
     const settings = (stateRow.data as Record<string, any>)?.settings || {};
-    const adminEmail = String(settings.adminEmail || '').trim().toLowerCase();
-    const storedPinHash = String(settings.adminPinHash || '');
-    const legacyPin = String(settings.adminPin || '');
+    const { data: secret, error: secretError } = await db.from('pz_owner_secrets').select('email,version').eq('court_code', courtCode).maybeSingle();
+    if (secretError || !secret) return json({ error: 'Chưa thiết lập tài khoản chủ sân trên máy chủ.' }, 403);
+    const adminEmail = String(secret.email);
 
     if (action === 'issue_session') {
       const email = String(input.email || '').trim().toLowerCase();
       const pin = String(input.pin || '');
       if (!email || !pin || email !== adminEmail) return json({ error: 'Email hoặc PIN chủ sân không đúng.' }, 401);
-      const candidateHash = await pinHash(pin);
-      const pinOk = storedPinHash ? candidateHash === storedPinHash : (!!legacyPin && pin === legacyPin);
-      if (!pinOk) return json({ error: 'Email hoặc PIN chủ sân không đúng.' }, 401);
+      const { data: auth, error: authError } = await db.rpc('pz_owner_auth', { p_court: courtCode, p_email: email, p_code: pin });
+      if (authError || auth?.status !== 'ok') return json({ error: 'Email hoặc PIN chủ sân không đúng.' }, 401);
       const token = await signToken({
         role: 'admin', court_code: courtCode, email,
-        pin_hash: storedPinHash || candidateHash,
+        pin_hash: String(secret.version),
         exp: Math.floor(Date.now() / 1000) + 8 * 60 * 60,
       }, sessionSecret);
       return json({ ok: true, token, expires_in: 28800 });
@@ -117,8 +116,7 @@ Deno.serve(async (req) => {
     if (!claims || claims.court_code !== courtCode || claims.email !== adminEmail) {
       return json({ error: 'Phiên chủ sân không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.' }, 401);
     }
-    const currentHash = storedPinHash || (legacyPin ? await pinHash(legacyPin) : '');
-    if (!currentHash || claims.pin_hash !== currentHash) return json({ error: 'PIN chủ sân đã thay đổi. Vui lòng đăng nhập lại.' }, 401);
+    if (claims.pin_hash !== String(secret.version)) return json({ error: 'PIN chủ sân đã thay đổi. Vui lòng đăng nhập lại.' }, 401);
 
     // Owner-only guest session management. This uses the same signed owner token
     // issued after email + PIN verification; never trust a client-supplied court alone.

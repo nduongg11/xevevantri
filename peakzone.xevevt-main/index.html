@@ -750,6 +750,7 @@ html{font-size:18px}
 table.pz-short #gRankBody tr:nth-child(n+6){display:none}
 #nl-badge-frame { display: none !important; }
 
+body.pz-guest-mode #btnHeaderCreateRoom { display:none !important; }
 </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -791,7 +792,7 @@ table.pz-short #gRankBody tr:nth-child(n+6){display:none}
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-slate-300 mb-1">Mật khẩu / Mã PIN</label>
-                                <input type="password" id="loginAdminPin" placeholder="Để trống nếu chưa cài đặt..." class="w-full px-3.5 py-2.5 rounded-lg bg-[#142238] border border-[#40516a] text-white text-sm outline-none focus:border-[#2dd4bf]">
+                                <input type="password" id="loginAdminPin" placeholder="Mật khẩu chủ sân" class="w-full px-3.5 py-2.5 rounded-lg bg-[#142238] border border-[#40516a] text-white text-sm outline-none focus:border-[#2dd4bf]">
                             </div>
                             <button type="submit" class="w-full pz-btn-lime py-2.5 rounded-lg text-sm mt-2">
                                 Đăng nhập Chủ sân →
@@ -2864,14 +2865,9 @@ table.pz-short #gRankBody tr:nth-child(n+6){display:none}
             const pin = document.getElementById('loginAdminPin').value.trim();
             await pullWithTimeout();
             if (sbClient && !remoteReady && !hadLocalState) { toast('Chưa kết nối được máy chủ — thử lại khi có mạng.', 'error'); return; }
-            if (email.toLowerCase() !== String(state.settings.adminEmail || '').toLowerCase()) { toast('Email này không phải chủ sân!', 'error'); return; }
-            const hasPin = !!(state.settings.adminPinHash || state.settings.adminPin);
-            if (state.settings.adminPinHash) {
-                if ((await hashPin(pin)) !== state.settings.adminPinHash) { toast('Sai mã PIN!', 'error'); return; }
-            } else if (state.settings.adminPin) {
-                if (pin !== state.settings.adminPin) { toast('Sai mã PIN!', 'error'); return; }
-                state.settings.adminPinHash = await hashPin(pin); delete state.settings.adminPin; saveState();
-            }
+            const auth = await window.pzOwnerAuth(email, pin);
+            if (!auth) return;
+            const hasPin = true;
             let pushSessionReady = false;
             let pushSessionError = '';
             try {
@@ -3281,15 +3277,16 @@ table.pz-short #gRankBody tr:nth-child(n+6){display:none}
                 const count = state.players.filter(p => p.roomId === r.id && p.approved !== false).length;
                 const pend = state.players.filter(p => p.roomId === r.id && p.approved === false).length;
                 const courtNames = (Array.isArray(r.courts) && r.courts.length ? r.courts : [r.courtName]).join(', ');
+                const roomTimeLabel = Array.isArray(r.timeSlots) && r.timeSlots.length ? r.timeSlots.join(' • ') : r.timeRange;
                 return `<div class="pz-card p-4 space-y-3 border-t-4 ${r.locked ? 'border-t-rose-500' : 'border-t-[#2dd4bf]'}">
                     <div class="flex justify-between items-center gap-2"><div class="flex items-center gap-1.5"><span class="px-2 py-0.5 rounded bg-[#2dd4bf]/15 text-[#2dd4bf] font-mono text-xs font-bold">${esc(r.code)}</span>${matchTypeBadge(courtMatchType(r, courtsOfRoom(r)[0]))}</div>${pend ? `<span class="text-xs text-amber-300 font-bold">⏳ ${pend} chờ</span>` : ''}</div>
                     <h3 class="font-display font-bold text-white">${esc(r.name)}</h3>
-                    <p class="text-xs text-slate-400"><span class="text-[#22d3ee] font-semibold">Trình ${esc(r.level)}</span> • ${esc(r.timeRange)} • ${count}/${r.maxSlots} slot</p>
+                    <p class="text-xs text-slate-400"><span class="text-[#22d3ee] font-semibold">Trình ${esc(r.level)}</span> • ${esc(roomTimeLabel)} • ${count}/${r.maxSlots} slot</p>
                     <p class="text-[11px] text-slate-300">🎾 Sân: <b>${esc(courtNames)}</b></p>
                     <div class="flex gap-1.5 pt-2 border-t border-[#40516a]">
                         <button onclick="selectedRoomId='${r.id}';switchTab('roomDetail')" class="flex-1 pz-btn-lime py-1.5 rounded-lg text-xs">Vào điều phối</button>
                         <button onclick="openAddPlayerModal('${r.id}')" class="pz-btn-sub px-2.5 py-1.5 rounded-lg text-xs font-bold">+ Đăng ký</button>
-                        ${(isGuest() || isSpectator() || !session.role) ? '' : `<button onclick="deleteRoom('${r.id}')" title="Xóa phòng" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-500/20 text-rose-300">🗑️</button>`}
+                        ${(isGuest() || isSpectator() || !session.role) ? '' : `<button onclick="editRoomTimeSlots('${r.id}')" title="Cấu hình khung giờ điểm danh" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-cyan-500/15 text-cyan-200">🕒 Giờ</button><button onclick="deleteRoom('${r.id}')" title="Xóa phòng" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-500/20 text-rose-300">🗑️</button>`}
                     </div>
                 </div>`;
             }).join('');
@@ -3355,17 +3352,60 @@ table.pz-short #gRankBody tr:nth-child(n+6){display:none}
             return actions + `<button onclick="cancelMatch('${m.id}')" class="w-full py-1 rounded bg-rose-500/10 text-rose-300 text-[11px] font-bold">✕ Hủy trận (không tính vật phẩm giao lưu)</button>`;
         }
 
+        function parseRoomTimeSlotInput(raw) {
+            const lines = String(raw || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+            const out = [];
+            for (const line of lines) {
+                const normalized = line.replace(/[–—]/g, '-').replace(/\s*-\s*/g, ' - ').trim();
+                if (!/^([01]\d|2[0-3]):[0-5]\d - ([01]\d|2[0-3]):[0-5]\d$/.test(normalized)) return { error: `Khung giờ "${line}" chưa đúng. Dùng định dạng HH:MM - HH:MM.` };
+                if (out.includes(normalized)) return { error: `Khung giờ "${normalized}" bị trùng.` };
+                out.push(normalized);
+            }
+            if (out.length > 24) return { error: 'Một phòng chỉ cấu hình tối đa 24 khung giờ.' };
+            return { slots: out };
+        }
+
+        function editRoomTimeSlots(roomId) {
+            if (guardAdmin()) return;
+            const room = getRoom(roomId);
+            if (!room) { toast('Không tìm thấy phòng.', 'error'); return; }
+            let modal = document.getElementById('pzOwnerTimeSlotsModal');
+            if (!modal) {
+                modal = document.createElement('div'); modal.id = 'pzOwnerTimeSlotsModal';
+                modal.className = 'fixed inset-0 z-[10070] flex items-center justify-center p-4';
+                modal.style.background = 'rgba(2,6,23,.88)';
+                document.body.appendChild(modal);
+            }
+            const current = Array.isArray(room.timeSlots) ? room.timeSlots.join('\n') : '';
+            modal.innerHTML = `<div class="pz-card w-full max-w-md p-5 space-y-3"><div class="flex items-center justify-between"><h3 class="font-display font-bold text-white">🕒 Khung giờ • ${String(room.code || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}</h3><button type="button" id="pzOwnerTimeSlotsClose" class="text-slate-400 text-xl">&times;</button></div><p class="text-xs text-slate-300">Thiết lập nhiều khung giờ trong cùng một phòng. Mỗi dòng là một khung giờ. Để trống để quay lại cách tự chia theo khoảng thời gian chung.</p><textarea id="pzOwnerTimeSlotsInput" rows="6" class="w-full rounded-lg bg-[#142238] border border-[#40516a] text-white text-sm p-3" placeholder="18:00 - 20:00\n20:00 - 22:00"></textarea><div class="flex gap-2"><button type="button" id="pzOwnerTimeSlotsCancel" class="flex-1 pz-btn-sub py-2 rounded-lg text-sm">Hủy</button><button type="button" id="pzOwnerTimeSlotsSave" class="flex-1 pz-btn-lime py-2 rounded-lg text-sm font-bold">Lưu khung giờ</button></div></div>`;
+            modal.querySelector('#pzOwnerTimeSlotsInput').value = current;
+            const close = () => { modal.remove(); };
+            modal.querySelector('#pzOwnerTimeSlotsClose').addEventListener('click', close);
+            modal.querySelector('#pzOwnerTimeSlotsCancel').addEventListener('click', close);
+            modal.querySelector('#pzOwnerTimeSlotsSave').addEventListener('click', () => {
+                const parsed = parseRoomTimeSlotInput(modal.querySelector('#pzOwnerTimeSlotsInput').value);
+                if (parsed.error) { toast(parsed.error, 'error'); return; }
+                room.timeSlots = parsed.slots;
+                addAuditLog(`Cập nhật khung giờ phòng ${room.code}`);
+                saveState(); close(); renderAll(); renderQuickRoomChips();
+                toast(parsed.slots.length ? 'Đã lưu danh sách khung giờ của phòng.' : 'Đã chuyển về tự chia khung giờ.', 'success');
+            });
+        }
+
         function openCreateRoomModal() {
             if (guardAdmin()) return;
             const sel = document.getElementById('crFacility');
             if (sel) sel.innerHTML = (state.settings.facilities || []).map(f => `<option value="${esc(f.id)}">${esc(f.code)} • ${esc(f.name)}</option>`).join('');
             const sl = document.getElementById('crSessionLabel'); if (sl) sl.value = '';
+            const ts = document.getElementById('crTimeSlots'); if (ts) ts.value = '';
             document.getElementById('createRoomModal').classList.remove('hidden');
         }
         function handleCreateRoom(e) {
             if (guardAdmin(e)) return;
             const rawCourts = document.getElementById('crCourt').value.trim();
             const courtList = rawCourts.split(',').map(s => s.trim()).filter(Boolean);
+            const parsedTimeSlots = parseRoomTimeSlotInput(document.getElementById('crTimeSlots')?.value || '');
+            if (parsedTimeSlots.error) { toast(parsedTimeSlots.error, 'error'); return; }
             const room = {
                 id: 'r_' + Date.now(),
                 code: document.getElementById('crCode').value.trim().toUpperCase(),
@@ -3373,6 +3413,8 @@ table.pz-short #gRankBody tr:nth-child(n+6){display:none}
                 courtName: courtList.join(', ') || 'Sân 1',
                 courts: courtList.length ? courtList : ['Sân 1'],
                 timeRange: document.getElementById('crTime').value.trim(),
+                timeSlots: parsedTimeSlots.slots,
+                slotMinutes: Math.max(30, Math.min(240, parseInt(document.getElementById('crSlotMinutes')?.value, 10) || 120)),
                 level: document.getElementById('crLevel').value,
                 maxSlots: parseInt(document.getElementById('crMax').value, 10) || 12,
                 ticketPrice: parseInt(document.getElementById('crPrice').value, 10) || 0,
@@ -4489,7 +4531,13 @@ table.pz-short #gRankBody tr:nth-child(n+6){display:none}
             const price = Math.max(0, parseInt(document.getElementById('setWaterPrice').value, 10) || 0);
             const email = document.getElementById('setAdminEmail').value.trim();
             const pin = document.getElementById('setAdminPin').value.trim();
-            if (pin && pin.length < 4) { toast('Mã PIN cần ít nhất 4 ký tự!', 'error'); return; }
+            if (pin && pin.length < 10) { toast('Mật khẩu mới cần ít nhất 10 ký tự!', 'error'); return; }
+            if (newCode !== oldKey) { toast('Mã sân gắn với tài khoản chủ sân, không đổi được tại đây.', 'error'); return; }
+            if (pin || (email && email.toLowerCase() !== String(session.email || '').toLowerCase())) {
+                if (!(await window.pzOwnerChange(email, pin))) return;
+                document.getElementById('setAdminPin').value = '';
+                toast('Đã đổi thông tin đăng nhập. Đăng xuất rồi đăng nhập lại để dùng thông báo.', 'success');
+            }
             if (newCode !== oldKey && !confirm(`Đổi mã sân từ ${oldKey} sang ${newCode}?\nDữ liệu sẽ được lưu sang mã sân mới — khách phải dùng mã mới để vào phòng.`)) return;
             state.settings.venueName = document.getElementById('setVenueName').value.trim();
             state.settings.courtCode = newCode;
@@ -4498,7 +4546,6 @@ table.pz-short #gRankBody tr:nth-child(n+6){display:none}
             state.settings.bankAcc = document.getElementById('setBankAcc').value.trim();
             state.settings.bankOwner = document.getElementById('setBankOwner').value.trim().toUpperCase();
             if (email) { state.settings.adminEmail = email; session.email = email; try { localStorage.setItem('pz_admin_email', email); } catch (er) {} }
-            if (pin) { state.settings.adminPinHash = await hashPin(pin); delete state.settings.adminPin; document.getElementById('setAdminPin').value = ''; }
             const pubChk = document.getElementById('setPublicRankEnabled');
             if (pubChk) state.settings.publicRankEnabled = !!pubChk.checked;
             const gScope = document.getElementById('setGuestRankScope');
@@ -9627,13 +9674,9 @@ pzAfter('renderAll',function(){if(owner())setTimeout(()=>{if(document.getElement
 
   async function verifyPin(why) {
     if (guardAdmin()) return false;
-    const st = state.settings || {};
-    if (!st.adminPinHash && !st.adminPin) return confirm(why + '\n\n(Chưa đặt PIN quản trị — nên đặt PIN trong Thiết lập để khóa ca an toàn.) Tiếp tục?');
-    const pin = prompt(why + '\n\nNhập mã PIN quản trị:');
-    if (pin === null) return false;
-    const ok = st.adminPinHash ? (await hashPin(pin)) === st.adminPinHash : pin === st.adminPin;
-    if (!ok) toast('Sai mã PIN!', 'error');
-    return ok;
+    const pin = prompt(why + '\n\nNhập mật khẩu chủ sân:');
+            if (pin === null) return false;
+            return !!(await window.pzOwnerAuth(session.email, pin.trim()));
   }
 
   // ---------- Tính toán ----------
@@ -10750,7 +10793,7 @@ pzAfter('renderAll',function(){if(guest())setTimeout(renderGuestPublic,0);if(isO
     for (const card of [...reg.children]) {
       const title = card.firstElementChild?.textContent.trim() || '';
       if (/Vào phòng/.test(title)) { reg.prepend(card); continue; }
-      if (!/Đặt sân|Tạo phòng/.test(title)) continue;
+      if (!/Đặt sân/.test(title)) continue;
       const d = document.createElement('details');
       d.open = opened.has(title);
       d.innerHTML = '<summary class="p-3 rounded-xl bg-slate-800 text-base font-bold text-white cursor-pointer"></summary>';
@@ -11563,16 +11606,11 @@ async function notify(text) {
     if (reg) await reg.showNotification('Thông báo sân', opt); else new Notification('Thông báo sân', opt);
   } catch (e) {}
 }
-window.pzOwnerReadyNotification = function (name, roomCode) {
-  if (!isOwner()) return;
-  const message = `${name} đã bấm BẮT ĐẦU XÉ VÉ và vào hàng chờ ghép trận (phòng ${roomCode}).`;
-  ring(); notify(message); speak(message);
-};
 
 /* ===== PHÁT HIỆN VIỆC MỚI CỦA KHÁCH ===== */
 function snapshot() {
   const m = {}, S = state.settings;
-  (state.players || []).forEach(p => { m['p:' + p.id] = [p.left ? 1 : 0, p.name, p.roomId]; if (p.lobbyReady !== undefined) m['q:' + p.id] = [p.lobbyReady ? 1 : 0, p.name, p.roomId]; });
+  (state.players || []).forEach(p => m['p:' + p.id] = [p.left ? 1 : 0, p.name, p.roomId]);
   (S.orders || []).forEach(o => m['o:' + o.id] = [1, `${o.who} gọi ${o.qty} ${o.name}`, o.roomId]);
   (state.guestRequests || []).filter(r => r.status === 'new').forEach(r => m['r:' + r.id] = [1, r.type === 'court' ? `${r.name || r.phone} đặt ${r.courtName || 'sân'} ngày ${r.date}, ${r.start} đến ${r.end}` : `${r.name || r.phone} xin vào phòng`, '']);
   (state.matches || []).forEach(x => {
@@ -11597,9 +11635,6 @@ function scan(silent) {
     if (k[0] === 'p') {
       if (!old && !v) msgs.push(text + ' vào phòng' + at);
       else if (old && old[0] !== v) msgs.push(text + (v ? ' thoát phòng' : ' vào lại phòng') + at);
-    } else if (k[0] === 'q') {
-      if (!old && v) msgs.push(text + ' đã bấm BẮT ĐẦU XÉ VÉ, vào hàng chờ ghép trận' + at);
-      else if (old && old[0] !== v) msgs.push(text + (v ? ' đã vào hàng chờ ghép trận' : ' đã tạm dừng hàng chờ') + at);
     } else if (!old) msgs.push(text + at);
   });
   seen = Object.assign(seen || {}, now); store();
