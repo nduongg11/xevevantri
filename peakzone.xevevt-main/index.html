@@ -4342,6 +4342,7 @@ body.pz-guest-mode #btnHeaderCreateRoom { display:none !important; }
             const p = getPlayer(id); if (!p) return;
             const b = billOf(p); if (b.due <= 0) return;
             setTicketPaid(p, true); setWaterPaid(p);
+            (state.settings.orders || []).forEach(o => { if (o.pid === p.id) o.paid = true; }); // đơn gọi đồ đã nằm trong b.due
             addAuditLog(`Thu đủ ${fmtMoney(b.due)}: ${p.name}`); saveState(); renderAll();
         }
 
