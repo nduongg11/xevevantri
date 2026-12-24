@@ -726,12 +726,16 @@
       cursor = Math.max(priorCursor, Number(res.cursor) || 0);
       applyMuted(res.muted);          // áp khóa trước khi xử lý tín hiệu video
       if (history) {
-        chats.splice(0,chats.length); voiceAssemblies.clear();
+        chats.splice(0,chats.length); voiceAssemblies.clear(); loadingChatHistory = true;
         for(const url of voiceObjectUrls){URL.revokeObjectURL(url);} voiceObjectUrls.clear();
       }
-      for (const ev of (Array.isArray(res.events) ? res.events : [])) {
-        if (ev.event === 'chat') addChat(ev.payload || {});
-        else if (ev.event === 'rtc') await onRtc(ev.payload || {}).catch(e => console.warn('[PeakZone call]', e));
+      try {
+        for (const ev of (Array.isArray(res.events) ? res.events : [])) {
+          if (ev.event === 'chat') addChat(ev.payload || {});
+          else if (ev.event === 'rtc') await onRtc(ev.payload || {}).catch(e => console.warn('[PeakZone call]', e));
+        }
+      } finally {
+        if (history) loadingChatHistory = false;
       }
       if (history) renderChat();
     } catch (e) {
@@ -786,6 +790,7 @@
 
   /* ---------- Chat ---------- */
   const chats = [];
+  let loadingChatHistory = false;
   let activeChatPeer = 'group';
   let chatHeadsTray = null;
   let chatFabElement = null;
@@ -808,7 +813,7 @@
   function writeChatLocal(kind, value) { try { localStorage.setItem(chatLocalKey(kind), JSON.stringify(value)); } catch (_) {} }
   function hiddenChatMessages() { return new Set(readChatLocal('hidden_messages', [])); }
   function hiddenChatMessage(id) { const set = hiddenChatMessages(); set.add(String(id)); writeChatLocal('hidden_messages', [...set]); }
-  function isChatMessageHidden(id) { return !!id && hiddenChatMessages().has(String(id)); }
+  function isChatMessageHidden(id, hiddenSet = hiddenChatMessages()) { return !!id && hiddenSet.has(String(id)); }
   function favoriteChatMessages() { return new Set(readChatLocal('favorites', [])); }
   function toggleChatFavoriteLocal(id) {
     const set = favoriteChatMessages(); if (set.has(String(id))) set.delete(String(id)); else set.add(String(id));
@@ -844,19 +849,22 @@
       chats.push({messageId:a.messageId || '',eventId:Number(a.eventId)||0,sentAt:a.sentAt || Date.now(),name:a.name,text:'',audioUrl:url,from:a.from,directTo:a.directTo||null,replyTo:a.replyTo||null,voice:true,recalled:false,reactions:[]});
       voiceAssemblies.delete(a.key);
       if(chats.length>200) { const old=chats.shift(); if(old.audioUrl){URL.revokeObjectURL(old.audioUrl);voiceObjectUrls.delete(old.audioUrl);} }
-      renderChat(); if(tab!=='chat')$('pzlTab-chat')?.classList.add('new');
+      appendChatMessage(chats[chats.length-1]); if(tab!=='chat')$('pzlTab-chat')?.classList.add('new');
     } catch(e) { console.warn('[PeakZone voice assembly]',e); }
   }
   const recalledChatIds = new Set();
   function chatMillis(v) { const n = Number(v); if (Number.isFinite(n) && n > 0) return n; const p = Date.parse(v || ''); return Number.isFinite(p) ? p : Date.now(); }
-  function chatDateKey(v) { return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(chatMillis(v))); }
+  const chatDateKeyFormatter = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'});
+  const chatDateLabelFormatter = new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit',year:'numeric'});
+  const chatTimeFormatter = new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  function chatDateKey(v) { return chatDateKeyFormatter.format(new Date(chatMillis(v))); }
   function chatDateLabel(v) {
-    const d = new Date(chatMillis(v)), now = new Date();
+    const d = new Date(chatMillis(v));
     const key = chatDateKey(v), today = chatDateKey(Date.now()), yesterday = chatDateKey(Date.now()-86400000);
     if (key === today) return 'Hôm nay'; if (key === yesterday) return 'Hôm qua';
-    return new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit',year:'numeric'}).format(d);
+    return chatDateLabelFormatter.format(d);
   }
-  function chatTimeLabel(v) { return new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(chatMillis(v))); }
+  function chatTimeLabel(v) { return chatTimeFormatter.format(new Date(chatMillis(v))); }
   function chatInitial(name) { return String(name || 'K').trim().split(/\s+/).slice(-2).map(x=>x[0]||'').join('').toUpperCase() || 'K'; }
   function chatPeerName(peerId) {
     const entry = member(peerId);
@@ -889,11 +897,12 @@
     const box = $('pzlChatConversations');
     if (!box || !me) return;
     const needle = chatSearch.trim().toLocaleLowerCase('vi');
-    const groupMessages = chats.filter(m => !m.directTo && !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId));
+    const hiddenSet = hiddenChatMessages();
+    const groupMessages = chats.filter(m => !m.directTo && !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId, hiddenSet));
     const people = (cache[me.room] || []).filter(e => e && e.id && e.id !== me.id)
       .filter(e => !needle || String(e.name || '').toLocaleLowerCase('vi').includes(needle) || chatPreview(chatPeerMessages(e.id).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0]).toLocaleLowerCase('vi').includes(needle))
       .sort((a,b) => Number(!!b.online)-Number(!!a.online) || String(a.name||'').localeCompare(String(b.name||''),'vi'));
-    const latestByPeer = peer => chatPeerMessages(peer).filter(m => !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId)).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0];
+    const latestByPeer = peer => chatPeerMessages(peer).filter(m => !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId, hiddenSet)).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0];
     const groupLast = groupMessages.slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0];
     const groupActive = activeChatPeer === 'group' ? ' active' : '';
     const groupSub = groupLast ? `${groupLast.name || 'Thành viên'}: ${chatPreview(groupLast)}` : 'Trò chuyện với tất cả thành viên';
@@ -905,7 +914,8 @@
       if (isThreadHidden(e.id, last) && activeChatPeer !== e.id) return '';
       return `<div class="pzl-conversation-line"><button type="button" class="pzl-conversation${active}" data-chat-peer="${h(e.id)}"><span class="pzl-conv-avatar">${h(chatInitial(e.name))}<i class="${chatPeerOnline(e.id)?'online':''}"></i></span><span class="pzl-conv-copy"><b>${h(e.name || 'Thành viên')}</b><small>${h(chatPreview(last))}</small></span><span class="pzl-conv-meta"><small>${last ? h(chatTimeLabel(last.sentAt)) : (chatPeerOnline(e.id)?'Đang online':'')}</small>${count ? `<i>${count>99?'99+':count}</i>` : ''}</span></button><button type="button" class="pzl-conv-delete" data-chat-delete-thread="${h(e.id)}" title="Xóa cuộc trò chuyện" aria-label="Xóa cuộc trò chuyện với ${h(e.name || 'thành viên')}">🗑</button></div>`;
     }).join('');
-    box.innerHTML = groupRow + (memberRows || `<div class="pzl-conv-empty">${needle ? 'Không tìm thấy thành viên.' : 'Chưa có hội thoại riêng đang hiển thị.'}</div>`);
+    const markup = groupRow + (memberRows || `<div class="pzl-conv-empty">${needle ? 'Không tìm thấy thành viên.' : 'Chưa có hội thoại riêng đang hiển thị.'}</div>`);
+    if (box.innerHTML !== markup) box.innerHTML = markup;
     renderChatHeads();
   }
   function rememberChatHeadPeer(peerId) {
@@ -971,8 +981,9 @@
     positionChatHeadsTray();
   }
   function currentThreadMessages() {
-    if (activeChatPeer === 'group') return chats.filter(m => !m.directTo && !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId));
-    return chatPeerMessages(activeChatPeer).filter(m => !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId));
+    const hiddenSet = hiddenChatMessages();
+    if (activeChatPeer === 'group') return chats.filter(m => !m.directTo && !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId, hiddenSet));
+    return chatPeerMessages(activeChatPeer).filter(m => !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId, hiddenSet));
   }
   function renderReplyPreview() {
     const box = $('pzlReplyPreview');
@@ -1012,20 +1023,20 @@
   function addChat(m) {
     if (m.kind === 'edit') {
       const target = chats.find(x => x.messageId === String(m.targetMessageId || ''));
-      if (target && target.from === m.from && !target.recalled) { target.text = String(m.text || '').slice(0,500); target.edited = true; renderChat(); }
+      if (target && target.from === m.from && !target.recalled) { target.text = String(m.text || '').slice(0,500); target.edited = true; if(!loadingChatHistory)refreshChatMessage(target); }
       return;
     }
     if (m.kind === 'pin') {
       const target = chats.find(x => x.messageId === String(m.targetMessageId || ''));
-      if (target) { target.pinned = m.pinned === true || m.pinned === 'true'; renderChat(); }
+      if (target) { target.pinned = m.pinned === true || m.pinned === 'true'; if(!loadingChatHistory)refreshChatMessage(target); }
       return;
     }
     if (m.kind === 'recall') {
       const target = String(m.targetMessageId || ''); if (!target) return;
       recalledChatIds.add(target);
       const old = chats.find(x => x.messageId === target);
-      if (old) { old.recalled = true; old.text = ''; old.audio = ''; old.imageData = ''; if (old.audioUrl) { URL.revokeObjectURL(old.audioUrl); voiceObjectUrls.delete(old.audioUrl); old.audioUrl = ''; } }
-      renderChat(); return;
+      if (old) { old.recalled = true; old.text = ''; old.audio = ''; old.imageData = ''; if (old.audioUrl) { URL.revokeObjectURL(old.audioUrl); voiceObjectUrls.delete(old.audioUrl); old.audioUrl = ''; } if(!loadingChatHistory)refreshChatMessage(old); }
+      return;
     }
     if (m.kind === 'reaction') {
       const target = chats.find(x => x.messageId === String(m.targetMessageId || ''));
@@ -1033,14 +1044,14 @@
         target.reactions = Array.isArray(target.reactions) ? target.reactions : [];
         target.reactions = target.reactions.filter(x => x.from !== m.from);
         target.reactions.push({from:m.from,emoji:m.emoji});
-        renderChat();
+        if(!loadingChatHistory)refreshChatMessage(target);
       }
       return;
     }
     if (m.kind === 'read') {
       const key = `${m.from}|${m.directTo}`;
       chatReadMarkers.set(key, Math.max(Number(chatReadMarkers.get(key)||0), Number(m.readThroughEventId)||0));
-      renderChat();
+      if(!loadingChatHistory)refreshChatReadIndicators();
       return;
     }
     if(m.kind==='voice_chunk') {
@@ -1053,7 +1064,7 @@
       const key=voiceAssemblyKey(m); let a=voiceAssemblies.get(key);
       if(!a){a={key,from:m.from,name:String(m.name||'Khách'),directTo:m.directTo||null,total:Number(m.total),mime:m.mime||'audio/webm',parts:new Array(Number(m.total)),done:true};voiceAssemblies.set(key,a);}
       a.messageId=m.messageId || a.messageId || ''; a.eventId=Number(m.eventId)||a.eventId||0; a.sentAt=m.sentAt || a.sentAt || Date.now(); a.directTo=m.directTo||a.directTo||null; a.replyTo=m.replyTo||a.replyTo||null;
-      a.done=true; a.total=Number(m.total)||a.total; addCompletedVoice(a); renderConversations(); return;
+      a.done=true; a.total=Number(m.total)||a.total; addCompletedVoice(a); if(!loadingChatHistory)renderConversations(); return;
     }
     const eventId = Number(m.eventId) || 0;
     const messageId = String(m.messageId || '');
@@ -1066,9 +1077,90 @@
       text:String(m.text||'').slice(0,500), audio, imageData, from:m.from, directTo:m.directTo||null,
       replyTo:m.replyTo||null, recalled:recalledChatIds.has(messageId), reactions:[], kind:m.kind||'text' });
     if (chats.length > 500) { const old=chats.shift(); if(old.audioUrl){URL.revokeObjectURL(old.audioUrl);voiceObjectUrls.delete(old.audioUrl);} }
-    renderChat(); renderConversations();
+    if(!loadingChatHistory)appendChatMessage(chats[chats.length-1]);
     if (tab !== 'chat') $('pzlTab-chat')?.classList.add('new');
     else markCurrentThreadRead();
+  }
+  function chatMessageHtml(m, favorites = favoriteChatMessages()) {
+    const mine = m.from === me.id, ownClass = mine ? ' mine' : '';
+    const sticker = /^\[\[PZ_STICKER:([^\]]+)\]\]$/.exec(String(m.text || ''));
+    const stickerEmoji = sticker && CHAT_STICKERS.includes(sticker[1]) ? sticker[1] : '';
+    const stickerImage = sticker ? CHAT_IMAGE_STICKER_MAP.get(sticker[1]) : null;
+    const isStickerMessage = !!(stickerEmoji || stickerImage);
+    const body = m.recalled ? '<div class="pzl-chat-recalled">↶ Tin nhắn đã thu hồi</div>'
+      : (stickerImage ? `<div class="pzl-chat-sticker-image"><img src="${h(stickerImage.file)}" alt="${h(stickerImage.label)}" title="${h(stickerImage.label)}" loading="lazy" decoding="async"></div>`
+      : stickerEmoji ? `<div class="pzl-chat-sticker" aria-label="Nhãn dán">${h(stickerEmoji)}</div>`
+      : m.imageData ? `<img class="pzl-chat-image" src="${h(m.imageData)}" alt="Ảnh được gửi trong chat" loading="lazy">`
+      : m.audioUrl ? `<audio controls preload="metadata" src="${m.audioUrl}"></audio>`
+      : m.audio ? `<audio controls preload="none" src="${h(m.audio)}"></audio>`
+      : `<div class="pzl-chat-text">${h(m.text)}</div>`);
+    const quote = m.replyTo ? `<div class="pzl-chat-quote"><b>${h(m.replyTo.name || 'Tin nhắn được trả lời')}</b><small>${h(m.replyTo.text || 'Tin nhắn')}</small></div>` : '';
+    const reactions = (m.reactions||[]).reduce((acc,x)=>{acc[x.emoji]=(acc[x.emoji]||0)+1;return acc;},{});
+    const reactionHtml = Object.entries(reactions).map(([emoji,count])=>`<span class="pzl-reaction-chip">${h(emoji)} ${count}</span>`).join('');
+    const canRecall = mine && !!m.messageId && !m.recalled;
+    const canEdit = mine && !m.recalled && !m.imageData && !m.audio && !m.audioUrl && !!String(m.text || '').trim() && !isStickerMessage;
+    const favorite = favorites.has(String(m.messageId));
+    const readKey = `${m.directTo}|${me.id}`;
+    const read = mine && m.directTo && Number(chatReadMarkers.get(readKey)||0)>=Number(m.eventId) ? '<span class="pzl-chat-read">Đã xem</span>' : '';
+    const menuKey = String(m.messageId || (m.eventId ? `event-${m.eventId}` : ''));
+    const messageMenu = `<div class="pzl-message-actions"><button type="button" data-chat-reply="${h(m.messageId)}" title="Trả lời" aria-label="Trả lời">↩</button><button type="button" data-chat-react-menu="${h(m.messageId)}" title="Thả cảm xúc" aria-label="Thả cảm xúc">☺</button><button type="button" data-chat-more-menu="${h(menuKey)}" title="Thêm thao tác" aria-label="Thêm thao tác">⋯</button></div><div class="pzl-message-more" data-message-more="${h(menuKey)}"${openChatMoreMessage === menuKey ? '' : ' hidden'}>${canEdit?`<button type="button" data-chat-edit="${h(m.messageId)}">✏️ Sửa tin nhắn</button>`:''}<button type="button" data-chat-copy="${h(m.messageId)}">📋 Sao chép</button><button type="button" data-chat-forward="${h(m.messageId)}">↗ Chuyển tiếp</button><button type="button" data-chat-favorite="${h(m.messageId)}">${favorite?'★ Bỏ quan trọng':'☆ Đánh dấu quan trọng'}</button><button type="button" data-chat-pin="${h(m.messageId)}">${m.pinned?'📌 Bỏ ghim':'📌 Ghim tin nhắn'}</button><button type="button" data-chat-delete="${h(m.messageId)}">🗑 Xóa ở phía tôi</button>${canRecall?`<button type="button" class="danger" data-chat-recall="${h(m.messageId)}">↶ Thu hồi với mọi người</button>`:''}</div><div class="pzl-reaction-menu" data-reaction-menu="${h(m.messageId)}" hidden>${['👍','❤️','😂','😮','😢','👏'].map(e=>`<button type="button" data-chat-reaction="${e}" data-message-id="${h(m.messageId)}" aria-label="Thả ${e}">${e}</button>`).join('')}</div>`;
+    const markers = `${m.edited ? '<small class="pzl-chat-edited">· đã sửa</small>' : ''}${m.pinned ? '<small class="pzl-chat-pinned">📌 Đã ghim</small>' : ''}${favorite ? '<small class="pzl-chat-favorite">⭐ Quan trọng</small>' : ''}`;
+    return `<article class="pzl-chat-row${ownClass}" data-chat-message-id="${h(m.messageId || '')}">${!mine ? `<div class="pzl-chat-avatar" aria-hidden="true">${h(chatInitial(m.name))}</div>` : ''}<div class="pzl-chat-body">${!mine ? `<div class="pzl-chat-sender">${h(m.name)}</div>` : ''}<div class="pzl-chat-bubble">${quote}${body}${markers}<div class="pzl-chat-time">${h(chatTimeLabel(m.sentAt))} ${read}</div></div>${reactionHtml ? `<div class="pzl-message-reactions">${reactionHtml}</div>` : ''}${messageMenu}</div></article>`;
+  }
+  function chatMessageInActiveThread(m) {
+    if (activeChatPeer === 'group') return !m.directTo;
+    return (m.from === me.id && m.directTo === activeChatPeer) || (m.from === activeChatPeer && m.directTo === me.id);
+  }
+  function appendChatMessage(m) {
+    if (loadingChatHistory || !me || !m) return;
+    const box = $('pzlLog');
+    if (!box) { renderConversations(); return; }
+    const needle = (messageSearch || '').trim().toLocaleLowerCase('vi');
+    if (!chatMessageInActiveThread(m) || (needle && !`${m.name} ${m.text}`.toLocaleLowerCase('vi').includes(needle))) {
+      renderConversations();
+      return;
+    }
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 64;
+    const empty = box.querySelector('.pzl-chat-empty'); if (empty) empty.remove();
+    const day = chatDateKey(m.sentAt);
+    const dayNodes = box.querySelectorAll('.pzl-chat-day');
+    const lastDay = dayNodes.length ? dayNodes[dayNodes.length - 1].dataset.day : '';
+    if (lastDay !== day) box.insertAdjacentHTML('beforeend', `<div class="pzl-chat-day" data-day="${h(day)}"><span>${h(chatDateLabel(m.sentAt))}</span></div>`);
+    box.insertAdjacentHTML('beforeend', chatMessageHtml(m, favoriteChatMessages()));
+    if (atBottom) box.scrollTop = box.scrollHeight;
+    renderReplyPreview();
+    renderConversations();
+  }
+  function refreshChatMessage(m) {
+    if (loadingChatHistory || !m) return;
+    const box = $('pzlLog');
+    if (!box) { renderConversations(); return; }
+    if (!chatMessageInActiveThread(m)) { renderChat(); return; }
+    const row = [...box.querySelectorAll('.pzl-chat-row[data-chat-message-id]')]
+      .find(el => el.dataset.chatMessageId === String(m.messageId || ''));
+    if (!row) { renderChat(); return; }
+    const oldTop = box.scrollTop;
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 64;
+    const holder = document.createElement('div'); holder.innerHTML = chatMessageHtml(m, favoriteChatMessages());
+    const replacement = holder.firstElementChild;
+    if (replacement) row.replaceWith(replacement);
+    if (atBottom) box.scrollTop = box.scrollHeight; else box.scrollTop = oldTop;
+    renderConversations();
+  }
+  function refreshChatReadIndicators() {
+    const box = $('pzlLog'); if (!box || !me) return;
+    currentThreadMessages().forEach(m => {
+      if (m.from !== me.id || !m.directTo || !m.messageId) return;
+      const row = [...box.querySelectorAll('.pzl-chat-row[data-chat-message-id]')]
+        .find(el => el.dataset.chatMessageId === String(m.messageId));
+      const time = row?.querySelector('.pzl-chat-time');
+      if (!time) return;
+      const readKey = `${m.directTo}|${me.id}`;
+      const isRead = Number(chatReadMarkers.get(readKey)||0) >= Number(m.eventId);
+      let badge = time.querySelector('.pzl-chat-read');
+      if (isRead && !badge) { badge = document.createElement('span'); badge.className = 'pzl-chat-read'; badge.textContent = 'Đã xem'; time.append(' ', badge); }
+      else if (!isRead && badge) badge.remove();
+    });
   }
   function renderChat() {
     const box = $('pzlLog'); if (!box || !me) return;
@@ -1082,41 +1174,24 @@
     if (subtitle) subtitle.textContent = activeChatPeer === 'group' ? `Nhóm chung · ${onlineCount} thành viên đang hoạt động` : 'Tin nhắn riêng tư · Chỉ hai người nhìn thấy';
     const composer = $('pzlText'); if (composer) composer.placeholder = activeChatPeer === 'group' ? 'Nhắn tin cho cả sảnh…' : `Nhắn riêng cho ${title}…`;
     const messenger = $('pzlMessenger'); if (messenger) messenger.classList.toggle('thread-open', !!messenger.classList.contains('thread-open'));
-    const searchBar = $('pzlMessageSearch');
     const needle = (messageSearch || '').trim().toLocaleLowerCase('vi');
+    const threadKey = `${activeChatPeer}|${needle}`;
+    const isNewThread = box.dataset.pzRenderedThread !== threadKey;
+    const oldTop = box.scrollTop;
+    const wasAtBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 64;
     const visibleMessages = currentThreadMessages().filter(m => !needle || `${m.name} ${m.text}`.toLocaleLowerCase('vi').includes(needle));
     let lastDay = '';
-    box.innerHTML = visibleMessages.map(m => {
-      const day = chatDateKey(m.sentAt); let divider = '';
-      if (day !== lastDay) { divider = `<div class="pzl-chat-day"><span>${h(chatDateLabel(m.sentAt))}</span></div>`; lastDay = day; }
-      const mine = m.from === me.id, ownClass = mine ? ' mine' : '';
-      const sticker = /^\[\[PZ_STICKER:([^\]]+)\]\]$/.exec(String(m.text || ''));
-      const stickerEmoji = sticker && CHAT_STICKERS.includes(sticker[1]) ? sticker[1] : '';
-      const stickerImage = sticker ? CHAT_IMAGE_STICKER_MAP.get(sticker[1]) : null;
-      const isStickerMessage = !!(stickerEmoji || stickerImage);
-      const body = m.recalled ? '<div class="pzl-chat-recalled">↶ Tin nhắn đã thu hồi</div>'
-        : (stickerImage ? `<div class="pzl-chat-sticker-image"><img src="${h(stickerImage.file)}" alt="${h(stickerImage.label)}" title="${h(stickerImage.label)}" loading="lazy" decoding="async"></div>`
-        : stickerEmoji ? `<div class="pzl-chat-sticker" aria-label="Nhãn dán">${h(stickerEmoji)}</div>`
-        : m.imageData ? `<img class="pzl-chat-image" src="${h(m.imageData)}" alt="Ảnh được gửi trong chat" loading="lazy">`
-        : m.audioUrl ? `<audio controls preload="metadata" src="${m.audioUrl}"></audio>`
-        : m.audio ? `<audio controls preload="none" src="${h(m.audio)}"></audio>`
-        : `<div class="pzl-chat-text">${h(m.text)}</div>`);
-      const quote = m.replyTo ? `<div class="pzl-chat-quote"><b>${h(m.replyTo.name || 'Tin nhắn được trả lời')}</b><small>${h(m.replyTo.text || 'Tin nhắn')}</small></div>` : '';
-      const reactions = (m.reactions||[]).reduce((acc,x)=>{acc[x.emoji]=(acc[x.emoji]||0)+1;return acc;},{});
-      const reactionHtml = Object.entries(reactions).map(([emoji,count])=>`<span class="pzl-reaction-chip">${h(emoji)} ${count}</span>`).join('');
-      const canRecall = mine && !!m.messageId && !m.recalled;
-      const canEdit = mine && !m.recalled && !m.imageData && !m.audio && !m.audioUrl && !!String(m.text || '').trim() && !isStickerMessage;
-      const favorite = favoriteChatMessages().has(String(m.messageId));
-      const readKey = `${m.directTo}|${me.id}`;
-      const read = mine && m.directTo && Number(chatReadMarkers.get(readKey)||0)>=Number(m.eventId) ? '<span class="pzl-chat-read">Đã xem</span>' : '';
-      // Older events may have no messageId; use the event id so the ⋯ menu
-      // remains addressable instead of silently doing nothing.
-      const menuKey = String(m.messageId || (m.eventId ? `event-${m.eventId}` : ''));
-      const messageMenu = `<div class="pzl-message-actions"><button type="button" data-chat-reply="${h(m.messageId)}" title="Trả lời" aria-label="Trả lời">↩</button><button type="button" data-chat-react-menu="${h(m.messageId)}" title="Thả cảm xúc" aria-label="Thả cảm xúc">☺</button><button type="button" data-chat-more-menu="${h(menuKey)}" title="Thêm thao tác" aria-label="Thêm thao tác">⋯</button></div><div class="pzl-message-more" data-message-more="${h(menuKey)}"${openChatMoreMessage === menuKey ? '' : ' hidden'}>${canEdit?`<button type="button" data-chat-edit="${h(m.messageId)}">✏️ Sửa tin nhắn</button>`:''}<button type="button" data-chat-copy="${h(m.messageId)}">📋 Sao chép</button><button type="button" data-chat-forward="${h(m.messageId)}">↗ Chuyển tiếp</button><button type="button" data-chat-favorite="${h(m.messageId)}">${favorite?'★ Bỏ quan trọng':'☆ Đánh dấu quan trọng'}</button><button type="button" data-chat-pin="${h(m.messageId)}">${m.pinned?'📌 Bỏ ghim':'📌 Ghim tin nhắn'}</button><button type="button" data-chat-delete="${h(m.messageId)}">🗑 Xóa ở phía tôi</button>${canRecall?`<button type="button" class="danger" data-chat-recall="${h(m.messageId)}">↶ Thu hồi với mọi người</button>`:''}</div><div class="pzl-reaction-menu" data-reaction-menu="${h(m.messageId)}" hidden>${['👍','❤️','😂','😮','😢','👏'].map(e=>`<button type="button" data-chat-reaction="${e}" data-message-id="${h(m.messageId)}" aria-label="Thả ${e}">${e}</button>`).join('')}</div>`;
-      const markers = `${m.edited ? '<small class="pzl-chat-edited">· đã sửa</small>' : ''}${m.pinned ? '<small class="pzl-chat-pinned">📌 Đã ghim</small>' : ''}${favorite ? '<small class="pzl-chat-favorite">⭐ Quan trọng</small>' : ''}`;
-      return `${divider}<article class="pzl-chat-row${ownClass}">${!mine ? `<div class="pzl-chat-avatar" aria-hidden="true">${h(chatInitial(m.name))}</div>` : ''}<div class="pzl-chat-body">${!mine ? `<div class="pzl-chat-sender">${h(m.name)}</div>` : ''}<div class="pzl-chat-bubble">${quote}${body}${markers}<div class="pzl-chat-time">${h(chatTimeLabel(m.sentAt))} ${read}</div></div>${reactionHtml ? `<div class="pzl-message-reactions">${reactionHtml}</div>` : ''}${messageMenu}</div></article>`;
+    const favorites = favoriteChatMessages();
+    const markup = visibleMessages.map(m => {
+      const day = chatDateKey(m.sentAt);
+      let divider = '';
+      if (day !== lastDay) { divider = `<div class="pzl-chat-day" data-day="${h(day)}"><span>${h(chatDateLabel(m.sentAt))}</span></div>`; lastDay = day; }
+      return divider + chatMessageHtml(m, favorites);
     }).join('') || `<div class="pzl-chat-empty"><span>👋</span><b>${needle?'Không tìm thấy tin nhắn':'Chưa có tin nhắn'}</b><small>${needle?'Thử từ khóa khác.':'Hãy gửi lời chào đầu tiên trong cuộc trò chuyện.'}</small></div>`;
-    box.scrollTop = box.scrollHeight;
+    if (box.innerHTML !== markup) box.innerHTML = markup;
+    box.dataset.pzRenderedThread = threadKey;
+    if (isNewThread || wasAtBottom) box.scrollTop = box.scrollHeight;
+    else box.scrollTop = oldTop;
     renderReplyPreview();
     renderConversations();
   }
@@ -2729,7 +2804,8 @@
   } catch (_) {}
   function updateChatFabBadge() {
     if (!me) { fabBadge.hidden = true; return; }
-    const unread = chats.filter(m => m.directTo === me.id && m.from !== me.id && !['read','reaction','edit','pin'].includes(m.kind) && Number(m.eventId) > Number(chatReadMarkers.get(`${me.id}|${m.from}`)||0) && !isChatMessageHidden(m.messageId)).length;
+    const hiddenSet = hiddenChatMessages();
+    const unread = chats.filter(m => m.directTo === me.id && m.from !== me.id && !['read','reaction','edit','pin'].includes(m.kind) && Number(m.eventId) > Number(chatReadMarkers.get(`${me.id}|${m.from}`)||0) && !isChatMessageHidden(m.messageId, hiddenSet)).length;
     fabBadge.textContent = unread > 99 ? '99+' : String(unread); fabBadge.hidden = unread < 1;
   }
   chatFab.addEventListener('pointerdown', event => {
@@ -2810,6 +2886,7 @@
   renderChatHeads();
 
   setInterval(() => {
+    if (document.hidden) return;
     const panelOpen = !!($('pzl') && !$('pzl').hidden);
     fab.hidden = session?.role !== 'admin' || panelOpen;
     const canUseChat = session?.role === 'guest' || (session?.role === 'admin' && !!me?.isOwnerLounge);
@@ -2817,14 +2894,14 @@
     if (chatHeadsTray) chatHeadsTray.hidden = chatFab.hidden || chatHeadPeerIds().length === 0;
     positionChatHeadsTray();
     updateChatFabBadge();
-  }, 500);
+  }, 1000);
 
   /* ---------- Nhịp ---------- */
   let n = 0, running = false;
   window.addEventListener('beforeunload', () => { ownerHubOpen = false; });
   setInterval(async () => {
     n++;
-    if (running || !sbClient || document.body.classList.contains('pz-no-lobby')) return;
+    if (document.hidden || running || !sbClient || document.body.classList.contains('pz-no-lobby')) return;
     running = true;
     try {
       if (session?.role === 'guest') { if (!me || n % 3 === 0) await guestTick(); }
@@ -2835,7 +2912,7 @@
       } else if (me) drop(false);
     } catch (e) { fail(e); } finally { running = false; }
   }, 1500);
-  setInterval(() => { if (me && sbClient) pull(); }, 1000);
+  setInterval(() => { if (!document.hidden && me && sbClient) pull(); }, 1000);
   // Mở lại màn hình / có mạng lại: cập nhật ngay, không đợi vòng lặp.
   const wake = () => {
     if (document.hidden || !me || !sbClient) return;
