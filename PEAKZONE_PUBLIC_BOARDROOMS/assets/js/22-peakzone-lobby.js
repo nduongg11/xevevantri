@@ -1507,6 +1507,25 @@
     if (reply?.messageId && !out.replyToId) out.replyToId = reply.messageId;
     return out;
   }
+  const CHAT_TOOL_SVGS = {
+    more: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>',
+    image: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.6"/><path d="m4.5 17 5-5 3.2 3 2.2-2 4.6 4.5"/><path d="M18.5 3v5M16 5.5h5"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="2.8" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>',
+    replay: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M4.8 10a7.5 7.5 0 0 1 13-2L20 12M4 17v-5h5M19.2 14a7.5 7.5 0 0 1-13 2L4 12"/></svg>'
+  };
+  function setVoiceButtonState(state = 'idle', label = '') {
+    const button = $('pzlVoice');
+    if (!button) return;
+    const icon = state === 'recording' ? CHAT_TOOL_SVGS.stop : state === 'draft' ? CHAT_TOOL_SVGS.replay : CHAT_TOOL_SVGS.mic;
+    const text = label || (state === 'recording' ? 'Dừng' : state === 'draft' ? 'Ghi lại' : 'Thoại');
+    button.innerHTML = `${icon}<span class="pzl-chat-tool-label">${text}</span>`;
+    button.dataset.voiceState = state;
+    button.setAttribute('aria-label', state === 'recording' ? 'Dừng ghi âm' : state === 'draft' ? 'Ghi âm lại' : 'Ghi tin nhắn thoại');
+    button.title = state === 'recording' ? 'Chạm để dừng ghi âm' : state === 'draft' ? 'Ghi âm lại' : 'Ghi tin nhắn thoại';
+    button.setAttribute('aria-pressed', state === 'recording' ? 'true' : 'false');
+  }
+
   function renderVoicePreview() {
     const box=$('pzlVoicePreview'); if(!box)return;
     if(!voiceDraftBlob){box.hidden=true;box.innerHTML='';return;}
@@ -1535,7 +1554,7 @@
       if (voiceDraftReply && replyDraft?.messageId===voiceDraftReply.messageId) { replyDraft=null; renderReplyPreview(); }
       clearVoiceDraft();await pull();toast('Đã gửi tin thoại.','success');
     }catch(e){console.warn('[PeakZone voice send]',e);toast(e?.message||'Không gửi được tin thoại.','error');if(preview)preview.querySelectorAll('button').forEach(b=>b.disabled=false);}
-    finally{chatSending=false;if(btn)btn.disabled=imMuted();if(btn)btn.textContent='🎤 Ghi voice';}
+    finally{chatSending=false;if(btn)btn.disabled=imMuted();if(btn)setVoiceButtonState(voiceDraftBlob ? 'draft' : 'idle');}
   }
   function finishVoiceRecording(){
     if(voiceTimer){clearInterval(voiceTimer);voiceTimer=null;}
@@ -1560,15 +1579,15 @@
           const blob = new Blob(parts, { type: voiceMime || 'audio/webm' });
           if (!blob.size) {toast('Không thu được âm thanh.','error');return;}
           voiceDraftParts=parts.slice(); voiceDraftBlob=blob; renderVoicePreview();
-          if($('pzlVoice'))$('pzlVoice').textContent='🎤 Ghi lại';
+          setVoiceButtonState('draft');
         } catch (e) { toast('Không tạo được bản nghe thử.','error'); }
-        finally { voiceStream?.getTracks().forEach(t => t.stop()); voiceStream = null; voiceRecorder = null; voiceChunks = []; }
+        finally { voiceStream?.getTracks().forEach(t => t.stop()); voiceStream = null; voiceRecorder = null; voiceChunks = []; setVoiceButtonState(voiceDraftBlob ? 'draft' : 'idle'); }
       };
       voiceRecorder.start(2000); // chia thành đoạn nhỏ để gửi; không tự dừng sau 10 giây
       voiceStartedAt=Date.now();
-      const btn=$('pzlVoice'); if(btn)btn.textContent='⏹ Dừng ghi âm';
+      const btn=$('pzlVoice'); if(btn)setVoiceButtonState('recording', 'Dừng');
       if(voiceTimer)clearInterval(voiceTimer);
-      voiceTimer=setInterval(()=>{const b=$('pzlVoice');if(b&&voiceRecorder?.state==='recording'){const sec=Math.floor((Date.now()-voiceStartedAt)/1000);b.textContent=`⏹ Dừng (${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')})`; }},500);
+      voiceTimer=setInterval(()=>{const b=$('pzlVoice');if(b&&voiceRecorder?.state==='recording'){const sec=Math.floor((Date.now()-voiceStartedAt)/1000);setVoiceButtonState('recording', `Dừng ${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`); }},500);
     } catch (e) { voiceStream?.getTracks().forEach(t => t.stop()); voiceStream = null; toast('Không mở được micro. Hãy cấp quyền cho trang.', 'error'); }
   }
   async function prepareChatImage(file) {
@@ -2515,6 +2534,43 @@
  #pzl.chat-mobile-mode .pzl-emoji-picker{max-height:24dvh;overflow:auto;padding-bottom:calc(7px + env(safe-area-inset-bottom,0px))}
  #pzl.chat-mobile-mode #pzlChatImageLightbox{padding:12px}
 }
+/* Composer layout: quick actions, a compact More menu, and emoji inside the text field. */
+#pzl #pzlForm.pzl-chat-composer{position:relative;display:flex;align-items:center;flex-wrap:nowrap;gap:6px;min-width:0}
+#pzl .pzl-chat-input-wrap{position:relative;flex:1 1 auto;min-width:0}
+#pzl #pzlForm .pzl-chat-input-wrap input#pzlText{display:block;width:100%;min-width:0;height:42px;min-height:42px;box-sizing:border-box;padding:9px 46px 9px 13px!important}
+#pzl .pzl-chat-emoji-infield{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:34px;min-width:34px;height:34px;min-height:34px;padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;color:#42627c!important;font-size:20px!important;line-height:1}
+#pzl .pzl-chat-emoji-infield:active{background:#eaf3fb!important}
+#pzl .pzl-chat-more-toggle{font-size:15px!important;font-weight:950;letter-spacing:1px}
+/* Toolbar icons use a consistent line style and short visible labels. */
+#pzl #pzlForm .pzl-chat-labeled-tool{width:46px;min-width:46px;height:48px;min-height:48px;flex:0 0 46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px 2px!important;border:1px solid #cbdceb!important;border-radius:12px!important;background:#f1f7fc!important;color:#175b8e!important}
+#pzl #pzlForm .pzl-chat-labeled-tool svg{display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+#pzl #pzlForm .pzl-chat-labeled-tool .pzl-chat-tool-label{display:block;max-width:100%;font-size:9px;line-height:1.1;font-weight:850;letter-spacing:0;color:#36536d;white-space:nowrap}
+#pzl #pzlForm .pzl-chat-more-toggle{background:#f2f5f8!important;color:#4b6175!important;border-color:#d7e0e8!important}
+#pzl #pzlForm .pzl-chat-more-toggle svg circle{fill:currentColor;stroke:none}
+#pzl #pzlForm .pzl-chat-image-tool{background:#edf6ff!important;color:#1767a4!important}
+#pzl #pzlForm .pzl-chat-voice-tool{background:#eaf8f5!important;color:#137a6b!important;border-color:#c9e8df!important}
+#pzl #pzlForm .pzl-chat-voice-tool[data-voice-state="recording"]{background:#fff0ed!important;color:#bd4538!important;border-color:#f4c7bf!important}
+#pzl #pzlForm .pzl-chat-voice-tool[data-voice-state="draft"]{background:#fff7e8!important;color:#98620a!important;border-color:#f0dfb8!important}
+#pzl #pzlForm .pzl-chat-emoji-infield svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#pzl #pzlForm .pzl-chat-send svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#pzl #pzlForm .pzl-chat-labeled-tool:focus-visible,#pzl #pzlForm .pzl-chat-emoji-infield:focus-visible,#pzl #pzlForm .pzl-chat-send:focus-visible{outline:3px solid #78b8e8;outline-offset:2px}
+#pzl #pzlForm .pzl-chat-labeled-tool:active{transform:translateY(1px)}
+#pzl .pzl-composer-more-menu{position:absolute;left:7px;bottom:calc(100% + 8px);z-index:45;display:flex;flex-direction:column;gap:4px;width:min(230px,80vw);padding:8px;background:#fff;border:1px solid #d9e4ed;border-radius:14px;box-shadow:0 12px 34px #17344d30}
+#pzl .pzl-composer-more-menu[hidden]{display:none!important}
+#pzl .pzl-composer-more-menu button{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:8px 10px!important;border:0!important;border-radius:9px!important;background:#f5f8fb!important;color:#1b3c56!important;text-align:left;font-size:13px!important;font-weight:800}
+#pzl .pzl-composer-more-menu button:active{background:#e6f2fb!important}
+@media(max-width:700px){
+ #pzl.chat-mobile-mode #pzlForm.pzl-chat-composer{gap:5px;padding:7px 7px calc(7px + env(safe-area-inset-bottom,0px))}
+ #pzl.chat-mobile-mode #pzlForm .pzl-chat-input-wrap{flex:1 1 auto;width:0;min-width:0}
+ #pzl.chat-mobile-mode #pzlForm .pzl-chat-input-wrap input#pzlText{width:100%;height:42px;min-height:42px;padding:9px 44px 9px 12px!important;font-size:14px!important}
+ #pzl.chat-mobile-mode #pzlForm .pzl-chat-tool,#pzl.chat-mobile-mode #pzlForm .pzl-chat-send{width:40px;min-width:40px;height:46px;min-height:46px;flex:0 0 40px;font-size:17px!important}
+ #pzl.chat-mobile-mode #pzlForm .pzl-chat-labeled-tool{width:40px;min-width:40px;height:46px;min-height:46px;flex:0 0 40px;gap:2px;padding:3px 1px!important}
+ #pzl.chat-mobile-mode #pzlForm .pzl-chat-labeled-tool svg{width:19px;height:19px}
+ #pzl.chat-mobile-mode #pzlForm .pzl-chat-labeled-tool .pzl-chat-tool-label{font-size:8px}
+ #pzl.chat-mobile-mode #pzlForm .pzl-chat-emoji-infield{width:32px;min-width:32px;height:32px;min-height:32px;right:4px;font-size:19px!important}
+ #pzl.chat-mobile-mode #pzlForm .pzl-chat-send svg{width:19px;height:19px}
+ #pzl.chat-mobile-mode .pzl-composer-more-menu{left:5px;bottom:calc(100% + 7px);width:min(230px,82vw)}
+}
 `;
     document.head.appendChild(css);
     const el = document.createElement('div'); el.id = 'pzl';
@@ -2528,7 +2584,7 @@
 <button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
-</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa Sân Pickleball Vân Trì ra màn hình chính" aria-label="Cài Sân Pickleball Vân Trì ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span><button type="button" id="pzlPollCreate" class="pzl-poll-create-btn" data-chat-poll-create="1" aria-label="Tạo bình chọn" title="Tạo bình chọn trong phòng chung">📊 <span>Vote</span></button></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa Sân Pickleball Vân Trì ra màn hình chính" aria-label="Cài Sân Pickleball Vân Trì ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
   <div class="pzl-sticker-tabs" role="tablist" aria-label="Danh mục nhãn dán">
     <button type="button" class="active" data-chat-sticker-category="all" aria-pressed="true">✨ Tất cả</button>
     <button type="button" data-chat-sticker-category="vantri-funny" aria-pressed="false">😂 Anh Vân Trì</button>
@@ -2540,7 +2596,21 @@
   </div>
   <div id="pzlStickerImageGrid" class="pzl-sticker-image-grid">${CHAT_IMAGE_STICKERS.map(s=>`<button type="button" class="pzl-sticker-item" data-chat-sticker="${s.id}" data-sticker-category="${s.category}" aria-label="Gửi ${s.label}" title="${s.label}"><img src="${s.file}" alt="${s.label}" loading="lazy" decoding="async"></button>`).join('')}</div>
   <div id="pzlStickerEmojiGrid" class="pzl-sticker-emoji-grid" hidden>${CHAT_STICKERS.map(e=>`<button type="button" data-chat-sticker="${e}" aria-label="Gửi nhãn dán ${e}">${e}</button>`).join('')}</div>
-</div><form id="pzlForm"><button id="pzlStickerToggle" class="pzl-chat-tool" type="button" data-chat-sticker-toggle aria-label="Nhãn dán" title="Nhãn dán">🧩</button><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼️</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại" title="Tin nhắn thoại">🎙</button><button id="pzlEmojiToggle" class="pzl-chat-tool" type="button" data-chat-emoji-toggle aria-label="Biểu tượng cảm xúc" title="Biểu tượng cảm xúc">😊</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn">➤</button></form></div></div></section>
+</div><form id="pzlForm" class="pzl-chat-composer">
+  <div id="pzlChatMoreMenu" class="pzl-composer-more-menu" role="menu" aria-label="Chức năng khác" hidden>
+    <button type="button" role="menuitem" data-chat-sticker-toggle="1">🧩 <span>Nhãn dán</span></button>
+    <button type="button" role="menuitem" data-chat-poll-create="1">📊 <span>Tạo bình chọn</span></button>
+  </div>
+  <button id="pzlMoreToggle" class="pzl-chat-tool pzl-chat-labeled-tool pzl-chat-more-toggle" type="button" data-chat-more-toggle="1" aria-label="Mở chức năng khác" title="Chức năng khác" aria-expanded="false">${CHAT_TOOL_SVGS.more}<span class="pzl-chat-tool-label">Khác</span></button>
+  <button id="pzlImagePick" class="pzl-chat-tool pzl-chat-labeled-tool pzl-chat-image-tool" type="button" data-chat-image-pick="1" aria-label="Gửi hình ảnh" title="Gửi hình ảnh"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.6"/><path d="m4.5 17 5-5 3.2 3 2.2-2 4.6 4.5M18.5 3v5M16 5.5h5"/></svg><span class="pzl-chat-tool-label">Ảnh</span></button>
+  <input id="pzlImageFile" type="file" accept="image/*" hidden>
+  <button id="pzlVoice" class="pzl-chat-tool pzl-chat-labeled-tool pzl-chat-voice-tool" type="button" aria-label="Ghi tin nhắn thoại" title="Tin nhắn thoại"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="2.8" width="6" height="12" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg><span class="pzl-chat-tool-label">Thoại</span></button>
+  <div class="pzl-chat-input-wrap">
+    <input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off">
+    <button id="pzlEmojiToggle" class="pzl-chat-emoji-infield" type="button" data-chat-emoji-toggle="1" aria-label="Chèn biểu tượng cảm xúc" title="Biểu tượng cảm xúc"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.3 2 4 2 4-2 4-2M9 9.5h.01M15 9.5h.01"/></svg></button>
+  </div>
+  <button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m21 3-7.2 18-3.8-7-7-3.8L21 3Z"/><path d="M10 14 21 3"/></svg></button>
+</form></div></div></section>
 <section id="pzlPane-call" hidden><div class="pzl-meet-head"><div><b>📹 Trà đá Vân Trì · Phòng họp</b><small id="pzlMeetStatus">Chưa tham gia cuộc gọi</small></div><span class="pzl-meet-count" id="pzlMeetCount">0 người trong cuộc gọi</span></div><div class="pzl-meet-stage"><div id="pzlMeetEmpty" class="pzl-meet-empty"><span class="symbol">🎥</span><b>Cuộc gọi video và micro</b><small>Tham gia bằng micro hoặc camera. Thành viên và chủ sân cùng sử dụng một giao diện.</small></div><div id="pzlVideos"></div></div><div id="pzlMeetPrejoin" class="pzl-meet-prejoin"><b>Sẵn sàng tham gia?</b><p>Chọn cách vào phòng họp. Bạn có thể bật hoặc tắt micro và camera trong cuộc gọi.</p><div class="pzl-meet-join-actions"><button type="button" class="pzl-meet-join secondary" data-call="mic">🎙 Tham gia bằng mic</button><button type="button" class="pzl-meet-join" data-call="video">📹 Tham gia bằng video</button></div></div><div id="pzlCallBar"></div></section></main>`;
     document.body.appendChild(el);
     const floatingClose = document.createElement('button');
@@ -2579,6 +2649,12 @@
     el.addEventListener('click', ev => {
       // Close an open message menu only when the user clicks outside it.
       // Clicking inside the menu must not bubble into the dismiss behavior.
+      const composerMenu = $('pzlChatMoreMenu');
+      const insideComposerMenu = ev.target.closest('#pzlChatMoreMenu, [data-chat-more-toggle]');
+      if (composerMenu && !insideComposerMenu && !composerMenu.hidden) {
+        composerMenu.hidden = true;
+        $('pzlMoreToggle')?.setAttribute('aria-expanded', 'false');
+      }
       const insideActionArea = ev.target.closest('.pzl-message-actions, .pzl-message-more');
       const selectedMenuAction = ev.target.closest('.pzl-message-more button');
       if (selectedMenuAction) {
@@ -2595,7 +2671,11 @@
       else if (d.chatBubbleEnable !== undefined) { setChatFabDismissed(false); renderChatHeads(); syncChatFabVisibility(); toast('Đã bật bong bóng Trà đá Vân Trì. Biểu tượng sẽ nằm ở góc dưới màn hình.','success'); }
       else if (d.pzInstallApp !== undefined) { ev.preventDefault(); installPeakZonePwa(); }
       else if (d.chatPeer) openChatThread(d.chatPeer);
-      else if (d.chatPollCreate !== undefined) openPollComposer();
+      else if (d.chatMoreToggle !== undefined) {
+        const menu = $('pzlChatMoreMenu');
+        if (menu) { menu.hidden = !menu.hidden; b.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true'); }
+      }
+      else if (d.chatPollCreate !== undefined) { $('pzlChatMoreMenu').hidden = true; $('pzlMoreToggle')?.setAttribute('aria-expanded', 'false'); openPollComposer(); }
       else if (d.pollChoice !== undefined) togglePollChoice(b);
       else if (d.pollSubmit !== undefined) submitChatPollVote(d.pollSubmit);
       else if (d.pollClose !== undefined) closeChatPoll(d.pollClose);
@@ -2628,12 +2708,12 @@
       else if (d.chatInsertEmoji) insertChatEmoji(d.chatInsertEmoji);
       else if (d.chatStickerCategory !== undefined) selectChatStickerCategory(d.chatStickerCategory);
       else if (d.chatSticker) sendChatSticker(d.chatSticker);
-      else if (d.chatStickerToggle !== undefined) { $('pzlStickerPicker').hidden = !$('pzlStickerPicker').hidden; $('pzlEmojiPicker').hidden = true; }
-      else if (d.chatEmojiToggle !== undefined) { $('pzlEmojiPicker').hidden = !$('pzlEmojiPicker').hidden; $('pzlStickerPicker').hidden = true; }
+      else if (d.chatStickerToggle !== undefined) { $('pzlChatMoreMenu').hidden = true; $('pzlMoreToggle')?.setAttribute('aria-expanded', 'false'); $('pzlStickerPicker').hidden = !$('pzlStickerPicker').hidden; $('pzlEmojiPicker').hidden = true; }
+      else if (d.chatEmojiToggle !== undefined) { $('pzlChatMoreMenu').hidden = true; $('pzlMoreToggle')?.setAttribute('aria-expanded', 'false'); $('pzlEmojiPicker').hidden = !$('pzlEmojiPicker').hidden; $('pzlStickerPicker').hidden = true; }
       else if (d.chatImagePick !== undefined) $('pzlImageFile')?.click();
       else if (b.dataset.voiceSend!==undefined) sendVoiceDraft();
       else if (b.dataset.voiceRetake!==undefined) { clearVoiceDraft(); startVoiceMessage(); }
-      else if (b.dataset.voiceCancel!==undefined) { clearVoiceDraft(); if($('pzlVoice'))$('pzlVoice').textContent='🎙'; }
+      else if (b.dataset.voiceCancel!==undefined) { clearVoiceDraft(); setVoiceButtonState('idle'); }
       else if (d.chatRecall) { openChatMoreMessage = ''; recallChatMessage(d.chatRecall); }
       else if (d.boardOpen === 'chess' || d.boardOpen === 'xiangqi') show(d.boardOpen);
       else if (d.boardOpen === 'public') {
@@ -2656,12 +2736,27 @@
       else gameClick(b);
     });
     el.addEventListener('keydown', ev => {
-      if (ev.key === 'Escape' && openChatMoreMessage) {
-        openChatMoreMessage = '';
-        el.querySelectorAll('.pzl-message-more').forEach(menu => { menu.hidden = true; });
+      if (ev.key === 'Escape') {
+        const composerMenu = $('pzlChatMoreMenu');
+        if (composerMenu && !composerMenu.hidden) {
+          composerMenu.hidden = true;
+          $('pzlMoreToggle')?.setAttribute('aria-expanded', 'false');
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
+        if (openChatMoreMessage) {
+          openChatMoreMessage = '';
+          el.querySelectorAll('.pzl-message-more').forEach(menu => { menu.hidden = true; });
+        }
       }
     });
     document.addEventListener('pointerdown', ev => {
+      const composerMenu = $('pzlChatMoreMenu');
+      if (composerMenu && !composerMenu.hidden && !ev.target.closest('#pzlChatMoreMenu, [data-chat-more-toggle]')) {
+        composerMenu.hidden = true;
+        $('pzlMoreToggle')?.setAttribute('aria-expanded', 'false');
+      }
       if (!openChatMoreMessage || el.contains(ev.target)) return;
       openChatMoreMessage = '';
       el.querySelectorAll('.pzl-message-more').forEach(menu => { menu.hidden = true; });
