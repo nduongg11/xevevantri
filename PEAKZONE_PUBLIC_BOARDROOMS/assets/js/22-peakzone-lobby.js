@@ -415,7 +415,11 @@
   function pzSocialMode() {
     const serverMode = typeof window.PZServerSocialMode === 'function'
       ? window.PZServerSocialMode(me?.court || window.session?.courtCode || '') : null;
-    return typeof serverMode === 'boolean' ? serverMode : pzVietnamTime().hour >= 21;
+    // Chốt 21:00 có hiệu lực ngay cả khi lần làm mới trạng thái máy chủ đang chờ.
+    if (pzVietnamTime().hour >= 21 || serverMode === true) return true;
+    // Nếu mất mạng sau 00:00, giữ khóa theo phiên giao lưu đã lưu trong localStorage.
+    if (serverMode === false) return false;
+    return !!me?.social;
   }
   function pzSocialOnlySession() { return pzSocialMode(); }
   window.PZIsXeveSocialMode = pzSocialMode;
@@ -533,7 +537,7 @@
 
   async function editMyTimeSlots() {
     if (me?.isOwnerLounge) { toast('Tài khoản chủ sân vào sảnh với quyền giao lưu, không cần điểm danh khung giờ.', 'info'); return; }
-    if (pzSocialOnlySession()) { toast('Phiên này đang ở chế độ giao lưu; không thể sửa khung giờ điểm danh.', 'info'); return; }
+    if (pzSocialOnlySession()) { toast('Chủ sân đi ngủ rồi. Điểm danh và sửa khung giờ sẽ mở lại khi chủ sân bắt đầu ngày mới.', 'info'); return; }
     if (!me) return;
     const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === me.room);
     const selected = await chooseTimeSlots(room, me.timeSlots);
@@ -551,7 +555,7 @@
   function ensurePlayer() { renderAll(); }
   async function setReady(on) {
     if (me?.isOwnerLounge) { toast('Chủ sân tham gia sảnh với quyền giao lưu, không tham gia hàng chờ xé vé.', 'info'); return; }
-    if (pzSocialOnlySession()) { me.ready = false; me.social = true; keep(); await refresh().catch(fail); toast('Phiên này đang ở chế độ giao lưu; không thể vào hàng chờ xé vé.', 'info'); return; }
+    if (pzSocialOnlySession()) { me.ready = false; me.social = true; keep(); await refresh().catch(fail); toast('Chủ sân đi ngủ rồi. Sảnh Trà đá Vân Trì vẫn mở để giao lưu; xé vé sẽ mở lại khi chủ sân bắt đầu ngày mới.', 'info'); return; }
     try {
       const r = await rpc('pz_lobby_ready', { p_token: me.token, p_ready: on });
       if (r.status === 'closed' || r.social) { me.ready = false; me.social = true; keep(); await refresh(); toast('Sảnh đã chuyển sang chế độ giao lưu.', 'info'); }
@@ -565,7 +569,7 @@
     return { active: true, ready: pzSocialMode() ? false : !!me.ready, social: pzSocialOnlySession(), roomCode: String(me.room || '').toUpperCase() };
   };
   window.PZLobbySetReady = async function (on) {
-    if (pzSocialOnlySession()) { if (me) { me.ready = false; me.social = true; keep(); } return false; }
+    if (pzSocialOnlySession()) { if (me) { me.ready = false; me.social = true; keep(); } toast('Chủ sân đi ngủ rồi. Sảnh Trà đá Vân Trì vẫn mở để giao lưu; xé vé sẽ mở lại khi chủ sân bắt đầu ngày mới.', 'info'); return false; }
     if (!me || session?.role !== 'guest') return false;
     const target = !!on;
     if (!!me.ready === target) return true;
@@ -1319,16 +1323,20 @@
       ? `🍵 Trà đá Vân Trì · ${loungeCount} người`
       : `Phòng ${me.room} • ${guestCount}/${room?.maxSlots ?? '?'} người`;
     const start = $('pzlStart');
-    start.hidden = ownerLounge || socialMode;
-    start.disabled = socialMode || ownerLounge;
+    // Không ẩn/disable nút trong Trà đá: để khách bấm và nhận thông báo lý do khóa.
+    start.hidden = ownerLounge;
+    start.disabled = ownerLounge;
+    start.setAttribute('aria-disabled', socialMode ? 'true' : (ownerLounge ? 'true' : 'false'));
+    start.style.opacity = socialMode ? '.62' : '';
+    start.style.cursor = socialMode ? 'pointer' : '';
     const checkinCard = $('pzlCheckinCard');
-    if (checkinCard) checkinCard.hidden = ownerLounge || socialMode;
-    start.textContent = socialMode ? '🌙 SẢNH GIAO LƯU · ĐÃ DỪNG XÉ VÉ' : (me.ready ? '⏸ Tạm dừng, rời hàng chờ' : '🎾 BẮT ĐẦU XÉ VÉ');
-    start.className = me.ready && !socialMode ? 'start on' : 'start';
+    if (checkinCard) checkinCard.hidden = ownerLounge;
+    start.textContent = socialMode ? '🎟️ BẮT ĐẦU XÉ VÉ' : (me.ready ? '⏸ Tạm dừng, rời hàng chờ' : '🎾 BẮT ĐẦU XÉ VÉ');
+    start.className = me.ready && !socialMode ? 'start on' : (socialMode ? 'start locked' : 'start');
     $('pzlHint').textContent = ownerLounge
       ? '👋 Chủ sân đang tham gia giao lưu cùng thành viên trong phòng. Tài khoản chủ sân không chiếm lượt điểm danh hoặc slot xé vé.'
       : (socialMode
-        ? '🍵 Bạn đang ở Trà đá Vân Trì. Sau 21:00 không cần điểm danh, không chiếm slot xé vé và không vào hàng chờ; vẫn chat, gửi ảnh, gọi thoại/video và chơi cờ bình thường.'
+        ? '🍵 Trà đá Vân Trì đang mở xuyên đêm. Chủ sân đi ngủ rồi: điểm danh, xé vé và gọi đồ tạm khóa; chat, gửi ảnh, gọi thoại/video và chơi cờ vẫn hoạt động.'
         : (me.ready ? 'Bạn đang trong hàng chờ. Hệ thống sẽ tự ghép trận.' : 'Bạn đã điểm danh và có slot. Chưa bấm bắt đầu thì không bị ghép trận.'));
     const checkinState = $('pzlCheckinState');
     const checkinSlots = $('pzlCheckinSlots');
@@ -1337,8 +1345,15 @@
       checkinState.textContent = socialMode ? 'ĐÃ ĐÓNG ĐIỂM DANH · SẢNH GIAO LƯU ĐANG MỞ' : 'ĐÃ ĐIỂM DANH THÀNH CÔNG';
       checkinState.className = socialMode ? 'pzl-checkin-state social' : 'pzl-checkin-state';
     }
-    if (checkinSlots) checkinSlots.textContent = socialMode ? 'Không nhận lượt điểm danh mới sau 21:00.' : (Array.isArray(me.timeSlots) && me.timeSlots.length ? 'Khung giờ đã chọn: ' + me.timeSlots.join(' · ') : 'Phiên đã điểm danh. Bạn không cần điểm danh lại.');
-    if (checkinEdit) { checkinEdit.disabled = socialMode || ownerLounge; checkinEdit.hidden = ownerLounge; checkinEdit.textContent = socialMode ? 'Đã đóng sửa giờ' : 'Sửa khung giờ'; }
+    if (checkinSlots) checkinSlots.textContent = socialMode ? 'Chủ sân đang nghỉ. Điểm danh/xé vé tạm khóa đến khi mở ngày mới.' : (Array.isArray(me.timeSlots) && me.timeSlots.length ? 'Khung giờ đã chọn: ' + me.timeSlots.join(' · ') : 'Phiên đã điểm danh. Bạn không cần điểm danh lại.');
+    if (checkinEdit) {
+      checkinEdit.disabled = ownerLounge;
+      checkinEdit.hidden = ownerLounge;
+      checkinEdit.setAttribute('aria-disabled', socialMode ? 'true' : (ownerLounge ? 'true' : 'false'));
+      checkinEdit.style.opacity = socialMode ? '.62' : '';
+      checkinEdit.style.cursor = socialMode ? 'pointer' : '';
+      checkinEdit.textContent = socialMode ? 'Sửa khung giờ · TẠM KHÓA' : 'Sửa khung giờ';
+    }
     const court = !ownerLounge && room && state.matches.find(m => m.roomId === room.id && [...m.teamA, ...m.teamB].some(id => dg(getPlayer(id)?.phone) === me.phone));
     if (court) $('pzlHint').textContent = `Đến lượt bạn: ra ${court.courtName}!`;
     const memberEdit = (ownerLounge || socialMode) ? '' : `<button type="button" data-member-edit="1">Sửa giờ của tôi</button>`;
@@ -1372,7 +1387,7 @@
 #pzl header button.bad{background:#ef4058;color:white;border:0;box-shadow:0 5px 12px #ef405833}
 #pzl #pzlHint{margin:14px 0 12px;padding:12px 14px;border:1px solid #dbe4ec;border-radius:15px;background:rgba(255,255,255,.82);color:#425466;font-size:16px}
 #pzl .start{background:linear-gradient(100deg,#5148e5,#5687ee);color:#fff;border:0;border-radius:15px;min-height:60px;padding:15px 20px;font-size:18px;box-shadow:0 7px 16px #536de533}
-#pzl .start.on{background:linear-gradient(100deg,#5148e5,#5687ee);font-size:17px;color:#fff}
+#pzl .start.on{background:linear-gradient(100deg,#5148e5,#5687ee);font-size:17px;color:#fff}#pzl .start.locked{background:linear-gradient(100deg,#64748b,#94a3b8);opacity:.72;filter:saturate(.6)}#pzl .start.locked{background:linear-gradient(100deg,#64748b,#94a3b8);opacity:.72;filter:saturate(.6)}
 #pzl .bar{background:linear-gradient(110deg,#fff0c6,#ffd5b4);color:#75451c;border:1px solid #e6b875;border-radius:16px;padding:16px 18px;margin:14px 0;box-shadow:0 4px 12px #9a6b2420}
 #pzl .bar button{min-width:90px;background:#11aa91;color:#fff;border:0;border-radius:12px}
 #pzl .bar button:not(.go){background:#b8a0a0;color:#fff}
