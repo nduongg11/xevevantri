@@ -897,6 +897,7 @@
   function chatPreview(m) {
     if (!m) return 'Bắt đầu trò chuyện';
     if (m.recalled) return 'Tin nhắn đã thu hồi';
+    if (m.poll) return `📊 Bình chọn: ${m.poll.question}`;
     if (m.imageData) return '📷 Hình ảnh';
     if (m.audioUrl || m.audio || m.voice) return '🎙 Tin nhắn thoại';
     const sticker = /^\[\[PZ_STICKER:([^\]]+)\]\]$/.exec(String(m.text || ''));
@@ -1048,6 +1049,8 @@
     markCurrentThreadRead();
   }
   function addChat(m) {
+    if (m.kind === 'poll_vote') { applyPollVoteEvent(m); return; }
+    if (m.kind === 'poll_close') { applyPollCloseEvent(m); return; }
     if (m.kind === 'edit') {
       const target = chats.find(x => x.messageId === String(m.targetMessageId || ''));
       if (target && target.from === m.from && !target.recalled) { target.text = String(m.text || '').slice(0,500); target.edited = true; if(!loadingChatHistory)refreshChatMessage(target); }
@@ -1100,14 +1103,171 @@
       || (messageId && chats.some(x => x.messageId === messageId))) return;
     const audio = typeof m.audio === 'string' && m.audio.startsWith('data:audio/') && m.audio.length <= 500000 ? m.audio : '';
     const imageData = typeof m.imageData === 'string' && /^data:image\/(?:webp|jpeg|png);base64,/i.test(m.imageData) && m.imageData.length <= 380000 ? m.imageData : '';
+    const poll = m.kind === 'poll_create' && m.pollId && Array.isArray(m.options) && m.options.length >= 2
+      ? { id:String(m.pollId), question:String(m.question || '').slice(0,180),
+          options:m.options.slice(0,8).map(option => ({ id:String(option.id || ''), text:String(option.text || '').slice(0,80) })).filter(option => option.id && option.text),
+          allowMultiple:m.allowMultiple === true || m.allowMultiple === 'true', creatorId:String(m.from || ''),
+          creatorName:String(m.name || 'Thành viên').slice(0,60), votes:Object.create(null), closed:false }
+      : null;
     chats.push({ messageId, eventId, sentAt:m.sentAt||Date.now(), name:String(m.name||'Khách').slice(0,60),
-      text:String(m.text||'').slice(0,500), audio, imageData, from:m.from, directTo:m.directTo||null,
-      replyTo:m.replyTo||null, recalled:recalledChatIds.has(messageId), reactions:[], kind:m.kind||'text' });
+      text:poll ? poll.question : String(m.text||'').slice(0,500), audio, imageData, from:m.from, directTo:m.directTo||null,
+      replyTo:m.replyTo||null, recalled:recalledChatIds.has(messageId), reactions:[], kind:poll ? 'poll_create' : (m.kind||'text'), poll });
     if (chats.length > 500) { const old=chats.shift(); if(old.audioUrl){URL.revokeObjectURL(old.audioUrl);voiceObjectUrls.delete(old.audioUrl);} }
     if(!loadingChatHistory)appendChatMessage(chats[chats.length-1]);
     if (tab !== 'chat') $('pzlTab-chat')?.classList.add('new');
     else markCurrentThreadRead();
   }
+  function findChatPoll(pollId) {
+    return chats.find(m => m.poll && String(m.poll.id) === String(pollId));
+  }
+  function pollEventTime(m) {
+    const fromEvent = Number(m?.eventId) || 0;
+    if (fromEvent > 0) return fromEvent;
+    const sentAt = m?.sentAt;
+    return typeof sentAt === 'number' ? sentAt : (Date.parse(sentAt || '') || 0);
+  }
+  function applyPollVoteEvent(m) {
+    const parent = findChatPoll(m.pollId);
+    if (!parent || !parent.poll || !m.from) return;
+    const stamp = pollEventTime(m);
+    const prior = parent.poll.votes[m.from];
+    if (prior && pollEventTime(prior) > stamp) return;
+    const optionIds = Array.isArray(m.optionIds) ? m.optionIds.map(String) : [];
+    const allowed = new Set(parent.poll.options.map(option => String(option.id)));
+    if (!optionIds.length || optionIds.some(id => !allowed.has(id))) return;
+    parent.poll.votes[m.from] = {
+      from: String(m.from), name: String(m.name || 'Thành viên').slice(0,60),
+      optionIds, sentAt: m.sentAt || Date.now(), eventId: Number(m.eventId) || 0
+    };
+    if (!loadingChatHistory) {
+      if (chatMessageInActiveThread(parent)) refreshChatMessage(parent);
+      else renderConversations();
+    }
+  }
+  function applyPollCloseEvent(m) {
+    const parent = findChatPoll(m.pollId);
+    if (!parent?.poll) return;
+    parent.poll.closed = true;
+    parent.poll.closedAt = m.sentAt || Date.now();
+    if (!loadingChatHistory) {
+      if (chatMessageInActiveThread(parent)) refreshChatMessage(parent);
+      else renderConversations();
+    }
+  }
+  function pollCardHtml(message) {
+    const poll = message.poll;
+    const votes = Object.values(poll.votes || {});
+    const voterCount = votes.length;
+    const totalSelections = votes.reduce((sum, vote) => sum + (vote.optionIds || []).length, 0);
+    const mine = poll.votes?.[String(me?.id)]?.optionIds || [];
+    const denominator = poll.allowMultiple ? Math.max(1, totalSelections) : Math.max(1, voterCount);
+    const options = poll.options.map(option => {
+      const count = votes.filter(vote => (vote.optionIds || []).includes(String(option.id))).length;
+      const percent = Math.round(count * 100 / denominator);
+      const selected = mine.includes(String(option.id));
+      return `<button type="button" class="pzl-poll-choice" data-poll-choice="1" data-poll-id="${h(poll.id)}" data-poll-option-id="${h(option.id)}" aria-pressed="${selected ? 'true' : 'false'}" ${poll.closed ? 'disabled' : ''}><span class="pzl-poll-choice-head"><b>${h(option.text)}</b><strong>${count} · ${percent}%</strong></span><span class="pzl-poll-progress"><i style="width:${percent}%"></i></span></button>`;
+    }).join('');
+    const isOwner = String(poll.creatorId) === String(me?.id);
+    const hasVoted = !!poll.votes?.[String(me?.id)];
+    const actions = poll.closed
+      ? '<span class="pzl-poll-note">🔒 Bình chọn đã đóng</span>'
+      : `<button type="button" class="pzl-poll-submit" data-poll-submit="${h(poll.id)}">${hasVoted ? 'Cập nhật lựa chọn' : 'Gửi bình chọn'}</button>${isOwner ? `<button type="button" class="pzl-poll-close" data-poll-close="${h(poll.id)}">Đóng bình chọn</button>` : ''}`;
+    const mode = poll.allowMultiple ? 'Có thể chọn nhiều phương án · Mỗi người một lượt bình chọn' : 'Mỗi người chọn một phương án · Có thể đổi lựa chọn';
+    return `<section class="pzl-poll-card" data-poll-card="${h(poll.id)}"><div class="pzl-poll-top"><span>📊 BÌNH CHỌN</span><span>${voterCount} người đã vote</span></div><strong class="pzl-poll-question">${h(poll.question)}</strong><div class="pzl-poll-options">${options}</div><div class="pzl-poll-actions">${actions}</div><div class="pzl-poll-note">${mode}${poll.closed ? ` · Đóng bởi ${h(poll.creatorName || 'người tạo')}` : ''}</div></section>`;
+  }
+  function openPollComposer() {
+    if (!me || activeChatPeer !== 'group') return toast('Chỉ có thể tạo bình chọn trong phòng chung Trà đá Vân Trì.', 'info');
+    if (imMuted()) return toast('Bạn đang bị chủ sân khóa chat nên chưa thể tạo bình chọn.', 'error');
+    if ($('pzlPollComposer')) return;
+    const modal = document.createElement('div');
+    modal.id = 'pzlPollComposer';
+    modal.innerHTML = `<div class="pzl-poll-dialog" role="dialog" aria-modal="true" aria-labelledby="pzlPollTitle"><h3 id="pzlPollTitle">📊 Tạo bình chọn</h3><p>Đặt câu hỏi và thêm từ 2 đến 8 phương án cho phòng chung.</p><form id="pzlPollForm"><label for="pzlPollQuestion">Câu hỏi</label><input id="pzlPollQuestion" type="text" maxlength="180" placeholder="Ví dụ: Hôm nay mọi người chơi lúc mấy giờ?" required><label>Các phương án</label><div id="pzlPollOptionFields"><div class="pzl-poll-option-field"><input type="text" maxlength="80" placeholder="Phương án 1" required></div><div class="pzl-poll-option-field"><input type="text" maxlength="80" placeholder="Phương án 2" required></div></div><button type="button" class="pzl-poll-add" id="pzlPollAddOption">＋ Thêm phương án</button><label class="pzl-poll-multi"><input id="pzlPollMulti" type="checkbox"> Cho phép chọn nhiều phương án</label><div class="pzl-poll-dialog-actions"><button type="button" class="pzl-poll-cancel" id="pzlPollCancel">Hủy</button><button type="submit" class="pzl-poll-create">Tạo bình chọn</button></div></form></div>`;
+    document.body.appendChild(modal);
+    const fields = modal.querySelector('#pzlPollOptionFields');
+    const addButton = modal.querySelector('#pzlPollAddOption');
+    const close = () => modal.remove();
+    modal.addEventListener('click', event => {
+      if (event.target === modal || event.target.closest('#pzlPollCancel')) close();
+      const remove = event.target.closest('[data-poll-remove-option]');
+      if (remove) { remove.closest('.pzl-poll-option-field')?.remove(); addButton.disabled = fields.children.length >= 8; }
+    });
+    addButton.addEventListener('click', () => {
+      const count = fields.children.length;
+      if (count >= 8) return;
+      const row = document.createElement('div'); row.className = 'pzl-poll-option-field';
+      row.innerHTML = `<input type="text" maxlength="80" placeholder="Phương án ${count + 1}" required><button type="button" class="pzl-poll-option-remove" data-poll-remove-option="1" aria-label="Xóa phương án">×</button>`;
+      fields.appendChild(row); addButton.disabled = fields.children.length >= 8;
+      row.querySelector('input')?.focus();
+    });
+    modal.querySelector('#pzlPollForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const question = modal.querySelector('#pzlPollQuestion').value.trim();
+      const options = [...fields.querySelectorAll('input')].map(input => input.value.trim());
+      if (question.length < 3) return toast('Câu hỏi cần ít nhất 3 ký tự.', 'warning');
+      if (options.length < 2 || options.some(option => !option)) return toast('Vui lòng nhập đủ ít nhất 2 phương án.', 'warning');
+      if (new Set(options.map(option => option.toLocaleLowerCase('vi'))).size !== options.length) return toast('Các phương án không được trùng nhau.', 'warning');
+      const submit = modal.querySelector('button[type="submit"]'); submit.disabled = true; submit.textContent = 'Đang tạo…';
+      const ok = await createChatPoll(question, options, modal.querySelector('#pzlPollMulti').checked);
+      if (ok) close(); else { submit.disabled = false; submit.textContent = 'Tạo bình chọn'; }
+    });
+    modal.querySelector('#pzlPollQuestion')?.focus();
+  }
+  let pollBusy = false;
+  async function createChatPoll(question, options, allowMultiple) {
+    if (pollBusy || !me || activeChatPeer !== 'group' || imMuted()) return false;
+    pollBusy = true;
+    try {
+      const result = await rpc('pz_room_poll_create', { p_token: me.token, p_question: question, p_options: options, p_allow_multiple: !!allowMultiple });
+      if (result?.status !== 'ok') {
+        const messages = { muted:'Bạn đang bị khóa chat.', gone:'Phiên sảnh đã hết hạn. Hãy vào lại phòng.', invalid_question:'Câu hỏi phải có từ 3 đến 180 ký tự.', invalid_options:'Cần từ 2 đến 8 phương án, mỗi phương án tối đa 80 ký tự.', duplicate_options:'Các phương án không được trùng nhau.' };
+        toast(messages[result?.status] || `Chưa tạo được bình chọn (${result?.status || 'lỗi'}).`, 'error'); return false;
+      }
+      await pull(); toast('Đã tạo bình chọn trong phòng chung.', 'success'); return true;
+    } catch (error) { console.warn('[PEAKZONE poll create]', error); toast(error?.message || 'Chưa tạo được bình chọn.', 'error'); return false; }
+    finally { pollBusy = false; }
+  }
+  function togglePollChoice(button) {
+    const card = button.closest('[data-poll-card]');
+    if (!card || button.disabled) return;
+    const poll = findChatPoll(button.dataset.pollId);
+    if (!poll?.poll || poll.poll.closed) return;
+    const pressed = button.getAttribute('aria-pressed') === 'true';
+    if (!poll.poll.allowMultiple && !pressed) {
+      card.querySelectorAll('[data-poll-choice]').forEach(choice => choice.setAttribute('aria-pressed', 'false'));
+    }
+    button.setAttribute('aria-pressed', pressed ? 'false' : 'true');
+  }
+  async function submitChatPollVote(pollId) {
+    const parent = findChatPoll(pollId);
+    const card = document.querySelector(`[data-poll-card="${CSS.escape(String(pollId))}"]`);
+    if (!parent?.poll || parent.poll.closed || !card || pollBusy || !me || imMuted()) return;
+    const optionIds = [...card.querySelectorAll('[data-poll-choice][aria-pressed="true"]')].map(button => button.dataset.pollOptionId).filter(Boolean);
+    if (!optionIds.length) return toast('Hãy chọn ít nhất một phương án.', 'warning');
+    if (!parent.poll.allowMultiple && optionIds.length !== 1) return toast('Bình chọn này chỉ cho chọn một phương án.', 'warning');
+    pollBusy = true;
+    const submit = card.querySelector('[data-poll-submit]'); if (submit) { submit.disabled = true; submit.textContent = 'Đang gửi…'; }
+    try {
+      const result = await rpc('pz_room_poll_vote', { p_token: me.token, p_poll_id: String(pollId), p_option_ids: optionIds });
+      if (result?.status !== 'ok') {
+        const messages = { muted:'Bạn đang bị khóa chat.', gone:'Phiên sảnh đã hết hạn. Hãy vào lại phòng.', poll_not_found:'Không tìm thấy bình chọn.', poll_closed:'Bình chọn đã đóng.', invalid_vote:'Lựa chọn không hợp lệ.', single_choice_only:'Bình chọn này chỉ cho chọn một phương án.' };
+        toast(messages[result?.status] || `Chưa gửi được bình chọn (${result?.status || 'lỗi'}).`, 'error');
+      } else { await pull(); toast('Đã ghi nhận bình chọn của bạn.', 'success'); }
+    } catch (error) { console.warn('[PEAKZONE poll vote]', error); toast(error?.message || 'Chưa gửi được bình chọn.', 'error'); }
+    finally { pollBusy = false; }
+  }
+  async function closeChatPoll(pollId) {
+    const parent = findChatPoll(pollId);
+    if (!parent?.poll || String(parent.poll.creatorId) !== String(me?.id) || parent.poll.closed || pollBusy) return;
+    if (!confirm('Đóng bình chọn này? Thành viên sẽ không thể thay đổi lựa chọn sau khi đóng.')) return;
+    pollBusy = true;
+    try {
+      const result = await rpc('pz_room_poll_close', { p_token: me.token, p_poll_id: String(pollId) });
+      if (result?.status !== 'ok') toast(result?.status === 'not_poll_owner' ? 'Chỉ người tạo mới được đóng bình chọn.' : `Chưa đóng được bình chọn (${result?.status || 'lỗi'}).`, 'error');
+      else { await pull(); toast('Đã đóng bình chọn.', 'success'); }
+    } catch (error) { console.warn('[PEAKZONE poll close]', error); toast(error?.message || 'Chưa đóng được bình chọn.', 'error'); }
+    finally { pollBusy = false; }
+  }
+
   function chatMessageHtml(m, favorites = favoriteChatMessages()) {
     const mine = m.from === me.id, ownClass = mine ? ' mine' : '';
     const sticker = /^\[\[PZ_STICKER:([^\]]+)\]\]$/.exec(String(m.text || ''));
@@ -1115,6 +1275,7 @@
     const stickerImage = sticker ? CHAT_IMAGE_STICKER_MAP.get(sticker[1]) : null;
     const isStickerMessage = !!(stickerEmoji || stickerImage);
     const body = m.recalled ? '<div class="pzl-chat-recalled">↶ Tin nhắn đã thu hồi</div>'
+      : m.poll ? pollCardHtml(m)
       : (stickerImage ? `<div class="pzl-chat-sticker-image"><img src="${h(stickerImage.file)}" alt="${h(stickerImage.label)}" title="${h(stickerImage.label)}" loading="lazy" decoding="async"></div>`
       : stickerEmoji ? `<div class="pzl-chat-sticker" aria-label="Nhãn dán">${h(stickerEmoji)}</div>`
       : m.imageData ? `<img class="pzl-chat-image" src="${h(m.imageData)}" alt="Ảnh được gửi trong chat" loading="lazy">`
@@ -1125,7 +1286,7 @@
     const reactions = (m.reactions||[]).reduce((acc,x)=>{acc[x.emoji]=(acc[x.emoji]||0)+1;return acc;},{});
     const reactionHtml = Object.entries(reactions).map(([emoji,count])=>`<span class="pzl-reaction-chip">${h(emoji)} ${count}</span>`).join('');
     const canRecall = mine && !!m.messageId && !m.recalled;
-    const canEdit = mine && !m.recalled && !m.imageData && !m.audio && !m.audioUrl && !!String(m.text || '').trim() && !isStickerMessage;
+    const canEdit = mine && !m.poll && !m.recalled && !m.imageData && !m.audio && !m.audioUrl && !!String(m.text || '').trim() && !isStickerMessage;
     const favorite = favorites.has(String(m.messageId));
     const readKey = `${m.directTo}|${me.id}`;
     const read = mine && m.directTo && Number(chatReadMarkers.get(readKey)||0)>=Number(m.eventId) ? '<span class="pzl-chat-read">Đã xem</span>' : '';
@@ -1200,6 +1361,7 @@
     if (live) live.textContent = activeChatPeer === 'group' ? `${onlineCount} đang online` : (chatPeerOnline(activeChatPeer) ? 'Đang online' : 'Không hoạt động');
     if (subtitle) subtitle.textContent = activeChatPeer === 'group' ? `Nhóm chung · ${onlineCount} thành viên đang hoạt động` : 'Tin nhắn riêng tư · Chỉ hai người nhìn thấy';
     const composer = $('pzlText'); if (composer) composer.placeholder = activeChatPeer === 'group' ? 'Nhắn tin cho cả sảnh…' : `Nhắn riêng cho ${title}…`;
+    const pollCreateButton = $('pzlPollCreate'); if (pollCreateButton) pollCreateButton.hidden = activeChatPeer !== 'group';
     const messenger = $('pzlMessenger'); if (messenger) messenger.classList.toggle('thread-open', !!messenger.classList.contains('thread-open'));
     const needle = (messageSearch || '').trim().toLocaleLowerCase('vi');
     const threadKey = `${activeChatPeer}|${needle}`;
@@ -2111,7 +2273,40 @@
 #pzl .pzl-chat-tool{width:40px;min-width:40px;height:40px;min-height:40px;border-radius:50%!important;padding:0!important;background:#e8f2ff!important;color:#1b5e91!important;font-size:19px}
 #pzl .pzl-chat-send{width:40px;min-width:40px;height:40px;min-height:40px;border-radius:50%!important;padding:0!important;background:#1686d9!important;color:#fff!important;font-size:19px}
 #pzl .pzl-chat-tool:disabled,#pzl .pzl-chat-send:disabled{opacity:.45}
-@media(max-width:640px){#pzl #pzlPane-chat{border-radius:12px}#pzlLog{padding:10px 8px}#pzl .pzl-chat-body{max-width:86%}#pzl .pzl-chat-header{padding:9px 10px}}
+#pzl .pzl-poll-create-btn{flex:0 0 auto;min-height:34px;padding:6px 10px;background:#e8f2ff;color:#14558a;border:1px solid #c8def4;border-radius:10px;font-size:12px;font-weight:900;white-space:nowrap}
+#pzl .pzl-poll-card{width:min(100%,440px);padding:12px;border:1px solid #cbdbe9;border-radius:14px;background:#fff;color:#17334a;box-shadow:0 4px 14px #183b5512}
+#pzl .pzl-poll-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;color:#17618b;font-size:11px;font-weight:900}
+#pzl .pzl-poll-question{display:block;margin:0 0 10px;color:#15344b;font-size:15px;font-weight:900;line-height:1.4;overflow-wrap:anywhere}
+#pzl .pzl-poll-choice{display:block;width:100%;min-height:0;margin:7px 0;padding:9px 10px!important;text-align:left;background:#f6f9fc!important;color:#17334a!important;border:1px solid #dce7f0!important;border-radius:10px!important}
+#pzl .pzl-poll-choice[aria-pressed="true"]{background:#e9f6ff!important;border-color:#2086c8!important;box-shadow:inset 0 0 0 1px #2086c8}
+#pzl .pzl-poll-choice:disabled{opacity:1;cursor:default}
+#pzl .pzl-poll-choice-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;line-height:1.35}
+#pzl .pzl-poll-choice-head b{font-weight:750;overflow-wrap:anywhere}
+#pzl .pzl-poll-choice-head strong{flex:0 0 auto;color:#41617a;font-size:11px}
+#pzl .pzl-poll-progress{display:block;height:6px;margin-top:8px;border-radius:99px;background:#e5edf4;overflow:hidden}
+#pzl .pzl-poll-progress i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#1597c8,#20b49a)}
+#pzl .pzl-poll-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+#pzl .pzl-poll-submit{background:#087fae!important;color:#fff!important;border-radius:9px!important;padding:8px 13px!important;font-size:12px}
+#pzl .pzl-poll-close{background:#eef2f6!important;color:#44566a!important;border:1px solid #dbe3ea!important;border-radius:9px!important;padding:8px 11px!important;font-size:11px}
+#pzl .pzl-poll-note{margin-top:8px;color:#718397;font-size:10px;line-height:1.4}
+#pzlPollComposer{position:fixed;inset:0;z-index:10080;display:flex;align-items:center;justify-content:center;padding:calc(14px + env(safe-area-inset-top,0px)) 14px calc(14px + env(safe-area-inset-bottom,0px));background:#071a2bd9;backdrop-filter:blur(5px)}
+#pzlPollComposer .pzl-poll-dialog{width:min(100%,460px);max-height:88dvh;overflow:auto;padding:18px;background:#fff;color:#17334a;border-radius:18px;box-shadow:0 20px 60px #06182b66}
+#pzlPollComposer h3{margin:0 0 5px;color:#173c59;font-size:18px;font-weight:900}
+#pzlPollComposer p{margin:0 0 13px;color:#667d91;font-size:12px}
+#pzlPollComposer label{display:block;margin:10px 0 5px;color:#334e63;font-size:12px;font-weight:800}
+#pzlPollComposer input[type="text"]{width:100%;min-height:42px;padding:10px 12px;background:#f6f9fc;color:#17334a;border:1px solid #d8e3ec;border-radius:10px;box-sizing:border-box}
+#pzlPollComposer .pzl-poll-option-field{display:flex;gap:7px;align-items:center;margin:7px 0}
+#pzlPollComposer .pzl-poll-option-field input{flex:1;min-width:0}
+#pzlPollComposer .pzl-poll-option-remove{width:36px;min-width:36px;padding:5px!important;background:#fce8e8!important;color:#9f3030!important}
+#pzlPollComposer .pzl-poll-add{margin-top:5px;background:#edf6ff!important;color:#17618b!important;border:1px solid #c8def4!important;font-size:12px}
+#pzlPollComposer .pzl-poll-multi{display:flex;align-items:center;gap:8px;margin:12px 0;color:#405970;font-size:12px;font-weight:700}
+#pzlPollComposer .pzl-poll-multi input{width:17px;height:17px;accent-color:#087fae}
+#pzlPollComposer .pzl-poll-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+#pzlPollComposer .pzl-poll-dialog-actions button{min-height:40px;padding:8px 14px!important}
+#pzlPollComposer .pzl-poll-cancel{background:#edf1f5!important;color:#42566a!important}
+#pzlPollComposer .pzl-poll-create{background:#087fae!important;color:#fff!important}
+@media(max-width:640px){#pzl #pzlPane-chat{border-radius:12px}#pzlLog{padding:10px 8px}#pzl .pzl-chat-body{max-width:86%}#pzl .pzl-chat-header{padding:9px 10px}#pzl .pzl-poll-create-btn{padding:6px 8px;font-size:15px}#pzl .pzl-poll-create-btn span{display:none}#pzlPollComposer .pzl-poll-dialog{padding:15px;border-radius:15px}}
+
 /* Meet-style shared video room: identical for guest and owner */
 #pzl #pzlPane-call{height:100%;min-height:0;display:flex;flex-direction:column;gap:0;padding:0!important;background:#111827;color:#f8fafc;border-radius:18px;overflow:hidden}
 #pzl .pzl-meet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;background:#182230;border-bottom:1px solid #334155;color:#f8fafc}
@@ -2333,7 +2528,7 @@
 <button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
-</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa Sân Pickleball Vân Trì ra màn hình chính" aria-label="Cài Sân Pickleball Vân Trì ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa Sân Pickleball Vân Trì ra màn hình chính" aria-label="Cài Sân Pickleball Vân Trì ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span><button type="button" id="pzlPollCreate" class="pzl-poll-create-btn" data-chat-poll-create="1" aria-label="Tạo bình chọn" title="Tạo bình chọn trong phòng chung">📊 <span>Vote</span></button></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
   <div class="pzl-sticker-tabs" role="tablist" aria-label="Danh mục nhãn dán">
     <button type="button" class="active" data-chat-sticker-category="all" aria-pressed="true">✨ Tất cả</button>
     <button type="button" data-chat-sticker-category="vantri-funny" aria-pressed="false">😂 Anh Vân Trì</button>
@@ -2400,6 +2595,10 @@
       else if (d.chatBubbleEnable !== undefined) { setChatFabDismissed(false); renderChatHeads(); syncChatFabVisibility(); toast('Đã bật bong bóng Trà đá Vân Trì. Biểu tượng sẽ nằm ở góc dưới màn hình.','success'); }
       else if (d.pzInstallApp !== undefined) { ev.preventDefault(); installPeakZonePwa(); }
       else if (d.chatPeer) openChatThread(d.chatPeer);
+      else if (d.chatPollCreate !== undefined) openPollComposer();
+      else if (d.pollChoice !== undefined) togglePollChoice(b);
+      else if (d.pollSubmit !== undefined) submitChatPollVote(d.pollSubmit);
+      else if (d.pollClose !== undefined) closeChatPoll(d.pollClose);
       else if (d.chatFloatClose !== undefined) { ev.preventDefault(); ev.stopPropagation(); closeFloatingChatWindow(); }
       else if (d.chatExit !== undefined) {
         if (el.classList.contains('pzl-chat-floating-shell')) closeFloatingChatWindow();
