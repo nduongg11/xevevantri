@@ -68,15 +68,23 @@
       .pzb-request-row small{display:block}.pzb-approve{background:#047857;color:#fff}.pzb-subtitle{margin:14px 0 6px}
       .pzb-board-panel{overflow:hidden}.pzb-board-head{margin-bottom:12px}.pzb-board-wrap{max-width:680px;margin:auto}
       .pzb-player-strip{font-size:.82rem;padding:8px 4px;color:#d8e7f5}
-      .pzb-board{display:grid;gap:1px;background:#4b5c6c;border:4px solid #a98a5b;border-radius:5px;overflow:hidden;aspect-ratio:1}
-      .pzb-square{display:grid;place-items:center;border-radius:0!important;padding:0!important;min-width:0;aspect-ratio:1;background:#e9d7b4;color:#17202a;font-size:clamp(27px,4.8vw,46px);line-height:1}
-      .pzb-square.dark{background:#9c7953}.pzb-square.selected{outline:3px solid #facc15;outline-offset:-3px}.pzb-square.target{box-shadow:inset 0 0 0 4px #16a34a}
-      .pzb-square.river{background:#e7c98d}.pzb-square i{font-family:"Segoe UI Symbol","DejaVu Sans",serif;font-style:normal;font-weight:900;filter:drop-shadow(0 2px 1px #0008);-webkit-text-stroke:.5px #263238}.pzb-square i.b{color:#111827;text-shadow:0 1px 0 #fff,0 0 2px #fff}.pzb-square i.w{color:#fffdf4;-webkit-text-stroke:1px #172033;text-shadow:0 1px 3px #111,1px 0 2px #111,-1px 0 2px #111}
-      .pzb-xq-board{position:relative;width:min(100%,620px);aspect-ratio:8/9;margin:8px auto;background:#efd5a8;border:3px solid #85552f;border-radius:5px;overflow:visible;touch-action:manipulation}
-      .pzb-xq-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+      /* Chess board: cream + green squares, carved-piece contrast and edge coordinates. */
+      .pzb-board{display:grid;gap:0;background:#293d2b;border:7px solid #32472e;border-radius:8px;overflow:hidden;aspect-ratio:1;box-shadow:0 8px 20px #0007,inset 0 0 0 2px #d8d7a9}
+      .pzb-square{position:relative;display:grid;place-items:center;border-radius:0!important;padding:0!important;min-width:0;aspect-ratio:1;background:#edf0d5;color:#17202a;font-size:clamp(27px,7.5vw,62px);line-height:1;overflow:hidden}
+      .pzb-square.dark{background:#789657}.pzb-square.selected{outline:4px solid #facc15;outline-offset:-4px}.pzb-square.target{box-shadow:inset 0 0 0 4px #16a34a}
+      .pzb-square i{position:relative;z-index:1;font-family:"DejaVu Sans","Segoe UI Symbol",serif;font-style:normal;font-weight:900;line-height:1;filter:drop-shadow(0 3px 1px #0008);-webkit-text-stroke:.75px #263238;transform:translateY(-1%)}
+      .pzb-square i.b{color:#55585a;text-shadow:0 1px 0 #d7d8cc,0 0 2px #171717,0 3px 2px #0009}
+      .pzb-square i.w{color:#fffdf1;-webkit-text-stroke:1.2px #58605a;text-shadow:0 1px 0 #fff,0 3px 2px #0008,1px 0 1px #59615b,-1px 0 1px #59615b}
+      .pzb-coordinate{position:absolute;z-index:2;pointer-events:none;font:700 clamp(8px,1.35vw,12px)/1 Georgia,serif;opacity:.8}
+      .pzb-coordinate.rank{left:4px;top:3px}.pzb-coordinate.file{right:4px;bottom:3px}
+      .pzb-square:not(.dark) .pzb-coordinate{color:#71845a}.pzb-square.dark .pzb-coordinate{color:#e5edc7}
+      /* Xiangqi board: warm lacquered wood, fine grain, framed border and raised discs. */
+      .pzb-xq-board{position:relative;isolation:isolate;width:min(100%,620px);aspect-ratio:8/9;margin:10px auto;padding:0;background:repeating-linear-gradient(2deg,#0000 0 13px,#5d301b12 14px 16px,#fff2 17px 18px),repeating-linear-gradient(91deg,#0000 0 37px,#6a371b0d 38px 40px),linear-gradient(135deg,#9a5a31 0%,#c7834c 22%,#b36c3c 48%,#d09259 73%,#8a4d29 100%);border:9px solid #56321f;border-radius:17px;box-shadow:0 9px 24px #0008,inset 0 0 0 2px #e3b27b,inset 0 0 0 6px #784522,inset 0 0 24px #3c1f1480;overflow:hidden;touch-action:manipulation}
+      .pzb-xq-board:before{content:"";position:absolute;inset:5px;border:1px solid #f5c58b90;border-radius:8px;pointer-events:none;z-index:1}
+      .pzb-xq-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
       .pzb-xq-point{position:absolute;transform:translate(-50%,-50%);width:11.5%;aspect-ratio:1;padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;display:grid;place-items:center;z-index:2}
-      .pzb-xq-point i{display:grid;place-items:center;width:91%;height:91%;border-radius:50%;border:2.5px solid #704321;background:radial-gradient(circle at 32% 23%,#fffef8 0%,#f3ddb2 58%,#d7b47c 100%);box-shadow:0 3px 5px #3b241a70,inset 0 0 0 2px #fff8,inset 0 -2px 3px #70432155;font-family:"Microsoft YaHei","Noto Sans CJK SC","PingFang SC",sans-serif;font-style:normal;font-weight:950;font-size:clamp(18px,4.1vw,30px);line-height:1;letter-spacing:-.04em;-webkit-text-stroke:.3px currentColor}
-      .pzb-xq-point i.w{color:#a31325;text-shadow:0 1px 0 #fff,0 0 1px #fff}.pzb-xq-point i.b{color:#17212c;text-shadow:0 1px 0 #fff,0 0 1px #fff}
+      .pzb-xq-point i{display:grid;place-items:center;width:88%;height:88%;border-radius:50%;border:2px solid #684020;background:radial-gradient(circle at 30% 22%,#fff4dc 0%,#e9c58f 42%,#bd8854 78%,#80502d 100%);box-shadow:0 4px 5px #3b241a85,inset 0 0 0 2px #fff7,inset 0 -3px 4px #61391980,0 0 0 1px #e9c18e;font-family:"Microsoft YaHei","Noto Sans CJK SC","PingFang SC",sans-serif;font-style:normal;font-weight:950;font-size:clamp(18px,4.1vw,30px);line-height:1;letter-spacing:-.04em;-webkit-text-stroke:.35px currentColor}
+      .pzb-xq-point i.w{color:#a31325;text-shadow:0 1px 0 #fff,0 0 1px #fff}.pzb-xq-point i.b{color:#252322;text-shadow:0 1px 0 #fff,0 0 1px #fff}
       .pzb-xq-point.selected i{box-shadow:0 0 0 4px #facc15,0 2px 3px #60381755}
       .pzb-xq-point.target i{box-shadow:0 0 0 4px #16a34a,0 2px 3px #60381755}
       .pzb-xq-point:disabled{opacity:1;cursor:default}
@@ -235,18 +243,19 @@
     if(kind==='xiangqi') {
       for(let visual=0;visual<n;visual++) {
         const sq=rotate?n-1-visual:visual, piece=pos.b[sq]||'', x=sq%9, y=Math.floor(sq/9);
+        const screenX=rotate?8-x:x, screenY=rotate?9-y:y;
         const selected=sq===selectedSquare;
-        cells+=`<button type="button" data-act="square" data-square="${sq}" class="pzb-xq-point ${selected?'selected':''} ${targets.has(sq)?'target':''}" style="left:${(5.625 + x*11.09375).toFixed(4)}%;top:${(5 + y*10).toFixed(4)}%" ${canMove?'':'disabled'} aria-label="Cột ${x+1}, hàng ${y+1}">${piece?`<i class="${pieceSide(piece)}">${GLYPH.xiangqi[piece]||piece}</i>`:''}</button>`;
+        cells+=`<button type="button" data-act="square" data-square="${sq}" class="pzb-xq-point ${selected?'selected':''} ${targets.has(sq)?'target':''}" style="left:${(5.625 + screenX*11.09375).toFixed(4)}%;top:${(5 + screenY*10).toFixed(4)}%" ${canMove?'':'disabled'} aria-label="Cột ${x+1}, hàng ${y+1}">${piece?`<i class="${pieceSide(piece)}">${GLYPH.xiangqi[piece]||piece}</i>`:''}</button>`;
       }
       boardMarkup=`<div class="pzb-xq-board"><svg class="pzb-xq-lines" viewBox="0 0 800 900" preserveAspectRatio="none" aria-hidden="true">
-  <rect x="1" y="1" width="798" height="898" fill="#efd5a8" stroke="#85552f" stroke-width="8"/>
-  <g transform="translate(45 45) scale(.8875 .9)" fill="none" stroke="#85552f" stroke-width="6" stroke-linecap="square">
+  <rect x="1" y="1" width="798" height="898" fill="transparent" stroke="#704326" stroke-width="7"/>
+  <g transform="translate(45 45) scale(.8875 .9)" fill="none" stroke="#633b23" stroke-width="5" stroke-linecap="square" opacity=".92">
     <path d="M0 0H800 M0 100H800 M0 200H800 M0 300H800 M0 400H800 M0 500H800 M0 600H800 M0 700H800 M0 800H800 M0 900H800"/>
     <path d="M0 0V900 M800 0V900 M100 0V400 M100 500V900 M200 0V400 M200 500V900 M300 0V400 M300 500V900 M400 0V400 M400 500V900 M500 0V400 M500 500V900 M600 0V400 M600 500V900 M700 0V400 M700 500V900"/>
     <path d="M300 0L500 200 M500 0L300 200 M300 700L500 900 M500 700L300 900"/>
   </g>
-  <rect x="46" y="406" width="708" height="88" fill="#efd5a8"/>
-  <g fill="#85552f" font-size="40" font-weight="700" text-anchor="middle">
+  <rect x="46" y="406" width="708" height="88" fill="transparent"/>
+  <g fill="#754326" font-size="38" font-weight="700" text-anchor="middle" opacity=".88">
     <text x="250" y="465">楚河</text><text x="550" y="465">漢界</text>
   </g>
 </svg>${cells}</div>`;
@@ -254,7 +263,9 @@
       for(let visual=0;visual<n;visual++) {
         const sq=rotate?n-1-visual:visual, piece=pos.b[sq]||'', x=sq%eng.W, y=Math.floor(sq/eng.W);
         const dark=((x+y)%2===1), selected=sq===selectedSquare;
-        cells+=`<button type="button" data-act="square" data-square="${sq}" class="pzb-square ${dark?'dark':''} ${selected?'selected':''} ${targets.has(sq)?'target':''}" ${canMove?'':'disabled'} aria-label="${x+1},${y+1}">${piece?`<i class="${pieceSide(piece)}">${GLYPH.chess[piece]||piece}</i>`:''}</button>`;
+        const rankLabel=(visual%8===0)?`<span class="pzb-coordinate rank">${8-y}</span>`:'';
+        const fileLabel=(visual>=56)?`<span class="pzb-coordinate file">${'abcdefgh'[x]}</span>`:'';
+        cells+=`<button type="button" data-act="square" data-square="${sq}" class="pzb-square ${dark?'dark':''} ${selected?'selected':''} ${targets.has(sq)?'target':''}" ${canMove?'':'disabled'} aria-label="${'abcdefgh'[x]}${8-y}">${rankLabel}${fileLabel}${piece?`<i class="${pieceSide(piece)}">${GLYPH.chess[piece]||piece}</i>`:''}</button>`;
       }
       boardMarkup=`<div class="pzb-board chess" style="grid-template-columns:repeat(8,minmax(0,1fr))">${cells}</div>`;
     }
