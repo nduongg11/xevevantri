@@ -804,8 +804,14 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
     <div id="loginGate" class="fixed inset-0 z-50 bg-[#142238] flex flex-col items-center justify-center p-4 overflow-y-auto">
         <div class="w-full max-w-4xl my-auto">
             <div class="text-center mb-8">
-                <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[#2dd4bf] text-[#142238] shadow-lg shadow-[#2dd4bf]/20 mb-3 font-extrabold text-xl">
-                    PZ
+                <div class="inline-flex items-center justify-center gap-3 mb-3" aria-label="PeakZone">
+                    <svg class="w-16 h-12 shrink-0" viewBox="0 0 74 50" role="img" aria-label="Biểu tượng núi PeakZone">
+                        <defs><linearGradient id="peakZoneLoginLogo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cc8ff"/><stop offset="1" stop-color="#2f6fe4"/></linearGradient></defs>
+                        <path d="M0 44 L26 6 L38 24 L47 12 L74 44 Z" fill="url(#peakZoneLoginLogo)"/>
+                        <path d="M26 6 L33 16 L26 14 L19 17 Z" fill="#eaf4ff" opacity=".95"/>
+                        <path d="M47 12 L53 21 L47 19 L42 22 Z" fill="#eaf4ff" opacity=".9"/>
+                    </svg>
+                    <span class="font-display font-extrabold text-3xl sm:text-4xl tracking-tight text-[#8fb6ff]">PeakZone</span>
                 </div>
                 <h1 class="font-display font-extrabold text-2xl sm:text-3xl text-white">
                     Pickleball <span class="text-[#2dd4bf]">Vân Trì</span>
@@ -895,11 +901,16 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
 
         <aside id="sidebar" class="pz-sidebar fixed lg:static inset-y-0 left-0 z-40 w-64 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
             <div class="p-4 border-b border-[#40516a] flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-9 h-9 rounded-xl bg-[#2dd4bf] text-[#142238] flex items-center justify-center font-extrabold">PZ</div>
-                    <div>
-                        <div class="font-display font-extrabold text-sm text-white leading-tight">Pickleball <span class="text-[#2dd4bf]">Vân Trì</span></div>
-                        <div class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">Xé Vé &amp; Nước Giao Lưu</div>
+                <div class="flex items-center gap-2.5 min-w-0" aria-label="PeakZone · Pickleball Vân Trì">
+                    <svg class="w-10 h-8 shrink-0" viewBox="0 0 74 50" role="img" aria-label="Biểu tượng núi PeakZone">
+                        <defs><linearGradient id="peakZoneSidebarLogo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cc8ff"/><stop offset="1" stop-color="#2f6fe4"/></linearGradient></defs>
+                        <path d="M0 44 L26 6 L38 24 L47 12 L74 44 Z" fill="url(#peakZoneSidebarLogo)"/>
+                        <path d="M26 6 L33 16 L26 14 L19 17 Z" fill="#eaf4ff" opacity=".95"/>
+                        <path d="M47 12 L53 21 L47 19 L42 22 Z" fill="#eaf4ff" opacity=".9"/>
+                    </svg>
+                    <div class="min-w-0">
+                        <div class="font-display font-extrabold text-base text-[#8fb6ff] leading-tight">PeakZone</div>
+                        <div class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase truncate">Pickleball Vân Trì · Xé Vé &amp; Giao Lưu</div>
                     </div>
                 </div>
                 <button onclick="toggleSidebar(false)" class="lg:hidden text-slate-400 hover:text-white text-xl">&times;</button>
@@ -11947,7 +11958,7 @@ setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
 <style>body.pz-guest-mode :is([onclick^="openAddPlayerModal"],[onclick="openManualMatchModal()"],[onclick="autoPairMatch()"]){display:none!important}</style>
 <script src="/assets/js/21-peakzone-games.js"></script>
 <script src="/assets/js/21-peakzone-game.js"></script>
-    <script src="/assets/js/22-peakzone-lobby.js?v=20261224-zalo-private-chat-01"></script>
+    <script src="/assets/js/22-peakzone-lobby.js?v=20261224-chat-actions-stickers-drag-03"></script>
     <script src="/assets/js/23-peakzone-public-boardrooms.js?v=20261224-piece-clarity-01"></script>
 <script src="/assets/js/17-push-notifications.js"></script>
 <script>
