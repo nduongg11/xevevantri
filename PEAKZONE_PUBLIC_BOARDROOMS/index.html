@@ -6,7 +6,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Pickleball Vân Trì">    <title>Pickleball Vân Trì — Quản Lý Hoạt Động &amp; Nộp &amp; Húp Pickleball</title>
+<meta name="apple-mobile-web-app-title" content="PEAKZONE">
+<meta name="theme-color" content="#101c2c">
+<link rel="manifest" href="/manifest.json?v=20261224-transparent-03">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/peakzone-v3-transparent-32.png?v=20261224-transparent-03">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icons/peakzone-v3-transparent-48.png?v=20261224-transparent-03">
+<link rel="shortcut icon" href="/assets/icons/peakzone-v3-transparent-favicon.ico?v=20261224-transparent-03">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/peakzone-v3-transparent-apple-touch-icon.png?v=20261224-transparent-03">
+<title>Pickleball Vân Trì — Quản Lý Hoạt Động &amp; Nộp &amp; Húp Pickleball</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -10105,6 +10112,7 @@ button[class*="bg-lime-"], button[class*="bg-emerald-"], a[class*="bg-lime-"], a
 }
 </style>
 
+
 </body></html>`);
     w.document.close(); w.onload = () => { try { w.focus(); w.print(); } catch (e) {} };
   };
@@ -12001,6 +12009,18 @@ document.addEventListener('DOMContentLoaded',syncBellVisibility);
 })();
 </script>
 <script src="/assets/js/24-peakzone-night-cutoff.js?v=20261224-03"></script>
+
+<script>
+// PEAKZONE PWA: register the existing service worker so the installed home-screen app
+// can receive supported notifications. The worker intentionally does not cache app data.
+(function () {
+  if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+  const register = () => navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
+    .catch(error => console.warn('[PEAKZONE service worker]', error));
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register, { once: true });
+})();
+</script>
 </body>
 </html>
 

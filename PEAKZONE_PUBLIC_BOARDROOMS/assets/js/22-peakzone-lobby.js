@@ -2333,7 +2333,7 @@
 <button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
-</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa PEAKZONE ra màn hình chính" aria-label="Cài PEAKZONE ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
   <div class="pzl-sticker-tabs" role="tablist" aria-label="Danh mục nhãn dán">
     <button type="button" class="active" data-chat-sticker-category="all" aria-pressed="true">✨ Tất cả</button>
     <button type="button" data-chat-sticker-category="vantri-funny" aria-pressed="false">😂 Anh Vân Trì</button>
@@ -2398,6 +2398,7 @@
       const d = b.dataset;
       if (d.tab) { show(d.tab); syncChatFabVisibility(); }
       else if (d.chatBubbleEnable !== undefined) { setChatFabDismissed(false); renderChatHeads(); syncChatFabVisibility(); toast('Đã bật bong bóng Trà đá Vân Trì.','success'); }
+      else if (d.pzInstallApp !== undefined) { ev.preventDefault(); installPeakZonePwa(); }
       else if (d.chatPeer) openChatThread(d.chatPeer);
       else if (d.chatFloatClose !== undefined) { ev.preventDefault(); ev.stopPropagation(); closeFloatingChatWindow(); }
       else if (d.chatExit !== undefined) {
@@ -2692,6 +2693,40 @@
   fab.onclick = openLobby;
   document.body.appendChild(fab);
 
+  /* ---------- PEAKZONE PWA install ---------- */
+  let deferredPzInstallPrompt = null;
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    deferredPzInstallPrompt = event;
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredPzInstallPrompt = null;
+    toast('PEAKZONE đã được thêm vào màn hình chính.', 'success');
+  });
+  function installPeakZonePwa() {
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+    if (standalone) {
+      toast('PEAKZONE đã chạy như ứng dụng trên điện thoại này.', 'info');
+      return;
+    }
+    const promptEvent = deferredPzInstallPrompt;
+    if (promptEvent) {
+      deferredPzInstallPrompt = null;
+      // prompt() is called synchronously from the user's button tap.
+      promptEvent.prompt();
+      promptEvent.userChoice.then(choice => {
+        if (choice?.outcome === 'accepted') toast('Đã thêm PEAKZONE vào màn hình chính.', 'success');
+      }).catch(error => console.warn('[PEAKZONE install prompt]', error));
+      return;
+    }
+    const ua = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod/i.test(ua)) {
+      toast('Trên iPhone/iPad: mở trang bằng Safari → Chia sẻ → Thêm vào Màn hình chính → bật “Mở dưới dạng ứng dụng” → Thêm.', 'info');
+    } else {
+      toast('Mở menu ⋮ của Chrome → “Cài đặt ứng dụng” hoặc “Thêm vào màn hình chính”.', 'info');
+    }
+  }
+
   /* ---------- Bong bóng chat nổi: chạm để mở thẳng Trà đá Vân Trì ---------- */
   let chatFloatingOpen = false;
   let chatFloatingPrevVisible = false;
@@ -2951,6 +2986,25 @@
     catch (error) { console.warn('[PeakZone chat head]', error); toast('Chưa mở được cuộc trò chuyện này.', 'error'); }
   });
   document.body.appendChild(chatHeadsTray);
+
+  // Chạm ngoài cửa sổ chat sẽ đóng cửa sổ, nhưng giữ nút trà đá nhỏ trên trang.
+  // Không preventDefault/stopPropagation để thao tác người dùng vừa chạm vẫn tiếp tục.
+  document.addEventListener('pointerdown', event => {
+    if (!chatFloatingOpen) return;
+    const target = event.target;
+    const root = $('pzl');
+    const panel = root?.querySelector(':scope > main');
+    if (panel?.contains(target)) return;
+    if (chatFab.contains(target) || chatHeadsTray?.contains(target)) return;
+    if (target instanceof Element && target.closest('#pzlChatImageLightbox, #pzlChatFabTrash')) return;
+    closeFloatingChatWindow();
+  }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !chatFloatingOpen || openChatMoreMessage) return;
+    if (document.getElementById('pzlChatImageLightbox')) return;
+    closeFloatingChatWindow();
+  });
+
   renderChatHeads();
   // pzAfter hooks handle the transition from login to the main screen and tab changes.
   // The launcher therefore appears after a guest session is created without polling.
