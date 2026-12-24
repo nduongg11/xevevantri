@@ -2311,6 +2311,7 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
         let remoteReady = false, dirty = false, hadLocalState = false, saveVer = 0;
         let pendingRemotePull = false, lastRemoteStamp = '', dirtySince = 0, stuckWarned = false;
         let remoteRevision = 0, lastSyncedState = null;
+        let remotePolling = false;
         const LOW_STOCK = 5;
         const PZ_VERSION = '2.0-phase2';
         window.addEventListener('error', (ev) => {
@@ -2748,8 +2749,14 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
                 const { data, error } = await sbClient.from('peakzone_state').select('data,updated_at,revision').eq('court_code', String(key || courtKey()).toUpperCase()).maybeSingle();
                 if (error) { setSyncBadge(false); return 'error'; }
                 if (data && data.data && data.data.settings) {
+                    const incomingRevision = Number(data.revision || 0);
+                    if (incomingRevision > 0 && remoteRevision > 0 && incomingRevision < remoteRevision) return 'stale';
+                    if (remoteReady && incomingRevision > 0 && incomingRevision === remoteRevision && data.updated_at === lastRemoteStamp) {
+                        setSyncBadge(true);
+                        return 'ok';
+                    }
                     lastRemoteStamp = data.updated_at || lastRemoteStamp;
-                    remoteRevision = Number(data.revision || 0);
+                    if (incomingRevision > 0) remoteRevision = incomingRevision;
                     if (dirty && !remoteReady) { clearTimeout(pushTimer); toast('Đã tải dữ liệu từ máy chủ; thay đổi offline chưa đồng bộ đã bị bỏ.', 'error'); }
                     const _prevReq = (typeof snapGuestReqs === 'function') ? snapGuestReqs() : null;
                     state = normalizeState(data.data); persistLocal(); lastSyncedState = structuredClone(state); dirty = false; remoteReady = true; setSyncBadge(true);
@@ -2775,8 +2782,11 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
                         if (!row || !row.data || !row.data.settings) return;
                         if (String(row.court_code || '').toUpperCase() !== courtKey()) return;
                         if (dirty) { pendingRemotePull = true; return; }
+                        const incomingRevision = Number(row.revision || 0);
+                        if (incomingRevision > 0 && remoteRevision > 0 && incomingRevision <= remoteRevision) return;
+                        if (!incomingRevision && row.updated_at && row.updated_at === lastRemoteStamp) return;
                         lastRemoteStamp = row.updated_at || lastRemoteStamp;
-                        remoteRevision = Number(row.revision || remoteRevision);
+                        if (incomingRevision > 0) remoteRevision = incomingRevision;
                         lastSyncedState = structuredClone(normalizeState(row.data));
                         const prevIds = new Set((state.players || []).map(p => p.id));
                         const _prevReq = (typeof snapGuestReqs === 'function') ? snapGuestReqs() : null;
@@ -6342,6 +6352,7 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
         };
 
         setInterval(() => {
+            if (document.hidden) return;
             document.querySelectorAll('.live-timer').forEach(el => {
                 if (el.dataset.start) el.textContent = fmtElapsed(el.dataset.start);
             });
@@ -6353,7 +6364,7 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
 
         // ---- Dự phòng đồng bộ: realtime có thể không chạy (RLS, tab nền, mạng yếu) ----
         async function pollRemote(force) {
-            if (!sbClient || !session.role || document.hidden) return;
+            if (!sbClient || !session.role || document.hidden || remotePolling) return;
             if (dirty) {
                 // Khách gửi dữ liệu lỗi quá lâu (thường do thiếu quyền ghi) -> báo và vẫn cho xem dữ liệu mới
                 if (isGuest() && Date.now() - dirtySince > 30000) {
@@ -6361,21 +6372,28 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
                     clearTimeout(pushTimer); dirty = false;
                 } else { return; }
             }
+            remotePolling = true;
             try {
                 const key = courtKey();
                 const { data, error } = await sbClient.from('peakzone_state').select('data,updated_at,revision').eq('court_code', key).maybeSingle();
                 if (error || !data || !data.data || !data.data.settings) return;
-                if (!force && data.updated_at && data.updated_at === lastRemoteStamp) return;
+                const incomingRevision = Number(data.revision || 0);
+                if (incomingRevision > 0 && remoteRevision > 0 && incomingRevision <= remoteRevision) return;
+                if (data.updated_at && data.updated_at === lastRemoteStamp) return;
                 if (dirty) return;
                 lastRemoteStamp = data.updated_at || '';
-                remoteRevision = Number(data.revision || 0);
+                if (incomingRevision > 0) remoteRevision = incomingRevision;
                 const _prevReq = (typeof snapGuestReqs === 'function') ? snapGuestReqs() : null;
                 state = normalizeState(data.data); persistLocal(); lastSyncedState = structuredClone(state); setSyncBadge(true);
                 renderAll(); renderQuickRoomChips();
                 if (_prevReq && typeof notifyGuestRequestChanges === 'function') notifyGuestRequestChanges(_prevReq);
-            } catch (e) {}
+            } catch (e) {
+                // Realtime remains primary; polling is only a fallback, so transient failures are silent.
+            } finally {
+                remotePolling = false;
+            }
         }
-        setInterval(() => pollRemote(false), 8000);
+        setInterval(() => { if (!document.hidden) pollRemote(false); }, 8000);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) pollRemote(true); });
         window.addEventListener('focus', () => pollRemote(true));
         window.addEventListener('online', () => pollRemote(true));
@@ -9806,9 +9824,7 @@ pzAfter('renderAll',function(){if(owner())setTimeout(()=>{if(document.getElement
   pzAfter('renderAll',function(){if(isGuestNow())setTimeout(render,0);if(window.session?.role==='admin')setTimeout(injectOwnerPhotoControls,0);});
   pzAfter('switchTab',function(tab){if(tab==='settings')setTimeout(injectOwnerPhotoControls,0);if(isGuestNow())setTimeout(render,0);});
   document.addEventListener('DOMContentLoaded',()=>setTimeout(()=>{try{if(isGuestNow())render();if(window.session?.role==='admin')injectOwnerPhotoControls();}catch(e){}},400));
-  // Re-attach the public gallery/reviews if another guest-page renderer replaces its card.
-  const guestCardObserver=new MutationObserver(()=>{const box=$('guestHomeCard');if(box&&isGuestNow()&&!box.querySelector('#pzVenueReviews')){try{render();}catch(e){console.warn('[PZ reviews restore]',e);}}});
-  guestCardObserver.observe(document.documentElement,{childList:true,subtree:true});
+  // pzAfter(renderAll/switchTab) reattaches these panels without observing the whole document.
 })();
 
 </script>
@@ -10828,9 +10844,7 @@ pzAfter('switchTab',function(tab){if(tab==='settings')setTimeout(injectOwnerSett
   document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{try{if(isOwner()&&window.currentTab==='settings')injectOwnerSettings();if(guest())renderGuestPublic();}catch(e){}},250);});
   // Keep public area current after the app's own re-render replaces guestHomeCard contents.
 pzAfter('renderAll',function(){if(guest())setTimeout(renderGuestPublic,0);if(isOwner()&&window.currentTab==='settings')setTimeout(injectOwnerSettings,0);});
-  // Restore venue intro and membership cards after any other module redraws the guest home.
-  const guestPublicObserver=new MutationObserver(()=>{const box=$('guestHomeCard');if(guest()&&box&&!box.querySelector('#pzGuestPayments')){try{renderGuestPublic();}catch(e){console.warn('[PZ public venue restore]',e);}}});
-  guestPublicObserver.observe(document.documentElement,{childList:true,subtree:true});
+  // renderAll hook above restores these cards after the app redraws the guest area.
 })();
 
 </script>
@@ -11005,59 +11019,15 @@ pzAfter('renderAll',function(){if(guest())setTimeout(renderGuestPublic,0);if(isO
     if (BY_ID[id]) { active = BY_ID[id]; apply(); }
     if (oldScroll) oldScroll.apply(this, arguments);
   };
-  new MutationObserver(apply).observe(document.documentElement, { childList: true, subtree: true });
+  if (typeof pzAfter === 'function') {
+    pzAfter('renderAll', apply);
+    pzAfter('switchTab', apply);
+  }
   apply();
 })();
 
 </script>
-<script id="pz-push-notifications-v1">
-(function(){
-  'use strict';
-  const PZ_VAPID_PUBLIC_KEY='BGAPrzbZ_KNppibMxGsbp73Qs2TxiYDUfitY1qsFHJAIpBsIGogxh6BYFDtOUFCXRvGkDn7ZHhZ2ofR3yJphtFU';
-  const PZ_PUSH_FUNCTION='pz-send-push';
-  const $=id=>document.getElementById(id);
-  const b64ToBytes=value=>{const pad='='.repeat((4-value.length%4)%4);const raw=atob((value+pad).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
-  const isGuest=()=>typeof session!=='undefined'&&session&&session.role==='guest';
-  const isAdmin=()=>typeof session!=='undefined'&&session&&session.role==='admin';
-  const courtCode=()=>typeof courtKey==='function'?courtKey():'PZ-HN01';
-  const phone=()=>typeof session!=='undefined'&&session?String(session.phone||''):'';
-  const ownerToken=()=>sessionStorage.getItem('pz_push_owner_session')||'';
-  async function api(payload,auth=ownerToken()){
-    const response=await fetch(SUPABASE_URL+'/functions/v1/'+PZ_PUSH_FUNCTION,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+(auth||SUPABASE_KEY)},body:JSON.stringify({...payload,court_code:courtCode()})});
-    const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||result.message||('HTTP '+response.status));return result;
-  }
-  async function pzEnablePush(){
-    if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){alert('Thiết bị/trình duyệt chưa hỗ trợ thông báo đẩy.');return;}
-    if(!window.isSecureContext){alert('Thông báo đẩy cần website HTTPS.');return;}if(typeof sbClient==='undefined'||!sbClient){alert('App chưa kết nối Supabase.');return;}
-    try{const permission=await Notification.requestPermission();if(permission!=='granted'){alert('Bạn chưa cấp quyền thông báo cho Pickleball Vân Trì.');return;}
-      const registration=await navigator.serviceWorker.register('/service-worker.js',{scope:'/'});await navigator.serviceWorker.ready;let sub=await registration.pushManager.getSubscription();if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(PZ_VAPID_PUBLIC_KEY)});
-      const j=sub.toJSON();
-      const saved=await api({action:'save_subscription',endpoint:j.endpoint,p256dh:j.keys&&j.keys.p256dh,auth:j.keys&&j.keys.auth,player_phone:phone()},SUPABASE_KEY);
-      if(!saved||!saved.ok)throw new Error('Máy chủ chưa xác nhận lưu đăng ký thông báo.');try{localStorage.setItem('pz_push_on',phone());}catch(e){}$('pzGuestPushCard')?.classList.add('hidden');
-      const status=$('pzPushGuestStatus');if(status)status.textContent='✅ Điện thoại này đã đăng ký nhận thông báo từ sân.';alert('Đã bật nhận thông báo từ sân!');
-    }catch(e){console.error('[Pickleball Vân Trì Push subscribe]',e);alert('Chưa đăng ký được: '+(e.message||e));}
-  }
-  window.pzEnablePush=pzEnablePush;window.registerPushNotifications=pzEnablePush;
-  function injectGuest(){if(!isGuest())return;const home=$('guestHomeCard');if(!home||$('pzGuestPushCard'))return;let on=false;try{on=window.Notification?.permission==='granted'&&localStorage.getItem('pz_push_on')===String(phone());}catch(e){}if(on)return;const card=document.createElement('section');card.id='pzGuestPushCard';card.className='rounded-2xl border border-cyan-400/30 bg-slate-900/90 p-4 space-y-2';card.innerHTML='<div class="font-extrabold text-white">🔔 Nhận lời mời ra sân</div><p class="text-xs text-slate-300">Bật một lần để nhận lời mời chơi và thông báo từ chủ sân.</p><button type="button" onclick="pzEnablePush()" class="pz-btn-lime px-4 py-2 rounded-xl text-sm font-bold">BẬT THÔNG BÁO</button><p id="pzPushGuestStatus" class="text-xs text-slate-400">Bạn cần cho phép thông báo khi trình duyệt hỏi.</p><p class="text-[11px] text-slate-400">iPhone/iPad: thêm website vào Màn hình chính và mở từ biểu tượng app trước khi bật.</p>';home.insertBefore(card,home.firstChild);}
-  async function pzCreatePushSession(email,pin){const r=await fetch(SUPABASE_URL+'/functions/v1/'+PZ_PUSH_FUNCTION,{method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY},body:JSON.stringify({action:'issue_session',court_code:courtCode(),email,pin})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.token)throw new Error(d.error||'Không xác minh được phiên chủ sân.');sessionStorage.setItem('pz_push_owner_session',d.token);return true;}
-  window.pzCreatePushSession=pzCreatePushSession;
-  async function pzSendBroadcast(){if(!isAdmin()){alert('Chỉ chủ sân mới được gửi.');return;}const title=($('pzPushTitle')?.value||'').trim(),body=($('pzPushBody')?.value||'').trim();if(!title||!body){alert('Nhập tiêu đề và nội dung.');return;}if(!ownerToken()){alert('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');return;}const btn=$('pzPushSendBtn');if(btn){btn.disabled=true;btn.textContent='ĐANG GỬI...';}try{const r=await api({action:'send',title,body,url:'/'});alert(`Đã xử lý: ${r.sent||0}/${r.total||0} thành công; lỗi ${r.failed||0}.`);if($('pzPushBody'))$('pzPushBody').value='';}catch(e){alert('Gửi chưa thành công: '+e.message);}finally{if(btn){btn.disabled=false;btn.textContent='📢 GỬI THÔNG BÁO NGAY';}}}
-  window.pzSendBroadcast=pzSendBroadcast;
-  async function loadSchedules(){const box=$('pzScheduleList');if(!box)return;box.innerHTML='<p class="text-xs text-slate-400">Đang tải lịch...</p>';try{const r=await api({action:'schedule_list'});if(!r.schedules?.length){box.innerHTML='<p class="text-xs text-slate-400">Chưa có lịch tự động.</p>';return;}box.innerHTML=r.schedules.map(s=>`<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700 bg-slate-950/60 p-3"><div class="min-w-0"><div class="text-sm font-bold text-white">${escapeHtml(s.title)} · ${String(s.send_time).slice(0,5)}</div><div class="text-xs text-slate-400">${s.audience==='selected'?'Khách được chọn':'Tất cả khách đã bật thông báo'} · ${s.enabled?'Đang bật':'Đang tắt'}</div><div class="text-[11px] text-slate-500">${escapeHtml(s.body)}</div></div><div class="flex gap-2"><button class="px-3 py-1 rounded-lg border border-slate-600 text-xs text-white" onclick="pzToggleSchedule('${s.id}',${!s.enabled})">${s.enabled?'Tắt':'Bật'}</button><button class="px-3 py-1 rounded-lg border border-rose-700 text-xs text-rose-300" onclick="pzDeleteSchedule('${s.id}')">Xóa</button></div></div>`).join('');}catch(e){box.innerHTML='<p class="text-xs text-rose-300">'+escapeHtml(e.message)+'</p>';}}
-  const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  async function saveSchedule(){const title=$('pzAutoTitle').value.trim(),body=$('pzAutoBody').value.trim(),time=$('pzAutoTime').value,audience=$('pzAutoAudience').value,phones=$('pzAutoPhones').value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean);if(!title||!body||!time){alert('Vui lòng nhập tiêu đề, nội dung và giờ gửi.');return;}if(audience==='selected'&&!phones.length){alert('Nhập ít nhất một số điện thoại khách.');return;}const btn=$('pzAutoSave');btn.disabled=true;try{await api({action:'schedule_create',title,body,send_time:time,audience,selected_phones:phones,days_of_week:[0,1,2,3,4,5,6],url:'/'});$('pzAutoTitle').value='';$('pzAutoBody').value='';alert('Đã lưu lịch gửi tự động hằng ngày.');await loadSchedules();}catch(e){alert('Không lưu được lịch: '+e.message);}finally{btn.disabled=false;}}
-  window.pzToggleSchedule=async(id,enabled)=>{try{await api({action:'schedule_toggle',schedule_id:id,enabled});await loadSchedules();}catch(e){alert(e.message);}};
-  window.pzDeleteSchedule=async id=>{if(!confirm('Xóa lịch gửi tự động này?'))return;try{await api({action:'schedule_delete',schedule_id:id});await loadSchedules();}catch(e){alert(e.message);}};
-  function injectAdmin(){if(!isAdmin())return;const tab=$('tab-settings');if(!tab||$('pzPushAdminPanel'))return;const panel=document.createElement('section');panel.id='pzPushAdminPanel';panel.className='pz-card p-4 sm:p-5 space-y-4 max-w-3xl';panel.innerHTML=`<div><h3 class="font-display font-bold text-white">📢 Thông báo & lời mời ra sân</h3><p class="text-xs text-slate-400 mt-1">Gửi ngay hoặc cài lịch tự động. Chủ sân không phải nhập mã xác minh riêng khi gửi; hệ thống dùng phiên đăng nhập chủ sân.</p></div>
-      <div class="rounded-xl border border-slate-700 p-3 space-y-2"><div class="font-bold text-sm text-white">Gửi thông báo ngay</div><label class="block text-xs text-slate-300">Tiêu đề<input id="pzPushTitle" maxlength="60" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-sm text-white" value="🏸 Rủ bạn ra sân thôi!"></label><label class="block text-xs text-slate-300">Nội dung<textarea id="pzPushBody" maxlength="240" rows="2" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-sm text-white">Hôm nay sân đang chờ bạn! Rủ đồng đội ra sân chơi Pickleball nhé.</textarea></label><button id="pzPushSendBtn" type="button" onclick="pzSendBroadcast()" class="pz-btn-lime px-4 py-2 rounded-lg text-xs font-bold">📢 GỬI THÔNG BÁO NGAY</button></div>
-      <div class="rounded-xl border border-cyan-500/30 p-3 space-y-2"><div class="font-bold text-sm text-white">⏰ Lên lịch mời khách tự động</div><p class="text-xs text-slate-400">Hệ thống tự gửi theo giờ mỗi ngày, kể cả khi chủ sân không mở website.</p><label class="block text-xs text-slate-300">Tiêu đề<input id="pzAutoTitle" maxlength="60" value="🏸 Rủ bạn ra sân thôi!" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-sm text-white"></label><label class="block text-xs text-slate-300">Nội dung<textarea id="pzAutoBody" maxlength="240" rows="2" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-sm text-white">Sân đang có không khí rất vui! Bạn ra sân giao lưu Pickleball cùng mọi người nhé.</textarea></label><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><label class="block text-xs text-slate-300">Giờ gửi<input id="pzAutoTime" type="time" value="07:00" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-sm text-white"></label><label class="block text-xs text-slate-300">Nhóm khách<select id="pzAutoAudience" onchange="document.getElementById('pzAutoPhonesWrap').classList.toggle('hidden',this.value!=='selected')" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-sm text-white"><option value="all">Tất cả khách đã bật thông báo</option><option value="selected">Chọn khách theo số điện thoại</option></select></label></div><label id="pzAutoPhonesWrap" class="hidden block text-xs text-slate-300">Số điện thoại khách (mỗi dòng hoặc cách nhau bằng dấu phẩy)<textarea id="pzAutoPhones" rows="3" placeholder="0912345678" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-sm text-white"></textarea></label><button id="pzAutoSave" type="button" class="pz-btn-lime px-4 py-2 rounded-lg text-xs font-bold">＋ LƯU LỊCH TỰ ĐỘNG</button><p class="text-[11px] text-slate-500">Múi giờ: Việt Nam (Asia/Ho_Chi_Minh). Chỉ thiết bị đã bật nhận thông báo mới nhận được.</p></div><div class="space-y-2"><div class="font-bold text-sm text-white">Lịch gửi đã cài</div><div id="pzScheduleList" class="space-y-2"></div></div>`;
-    tab.insertBefore(panel,tab.firstChild);$('pzAutoSave').addEventListener('click',saveSchedule);loadSchedules();}
-  function refresh(){try{injectGuest();injectAdmin();}catch(e){console.warn('[Pickleball Vân Trì Push UI]',e);}}
-  document.addEventListener('DOMContentLoaded',()=>{refresh();setTimeout(refresh,700);setTimeout(refresh,1800);});const observer=new MutationObserver(refresh);observer.observe(document.documentElement,{childList:true,subtree:true});
-  if(typeof pzAfter==='function'){pzAfter('switchTab',()=>setTimeout(refresh,100));pzAfter('renderAll',()=>setTimeout(refresh,100));}
-})();
-
-</script>
+<!-- Push notification logic is provided by /assets/js/17-push-notifications.js (single source of truth). -->
 
 <script>
 /* === Pickleball Vân Trì === */
@@ -11167,8 +11137,13 @@ pzAfter('renderAll',function(){if(guest())setTimeout(renderGuestPublic,0);if(isO
       document.body.appendChild(a);}
     a.style.display=(typeof session!=='undefined'&&session?.role==='admin')?'none':'block';
   }
-  ensure(); ui();
-  setInterval(()=>{ui();sweep();},3000);
+  ensure(); ui(); sweep();
+  if (typeof pzAfter === 'function') {
+    pzAfter('renderAll', ui);
+    pzAfter('switchTab', ui);
+  }
+  // The venue UI is initialized on actual app renders; the 21h cutoff only needs a minute-level check.
+  setInterval(()=>{if(!document.hidden)sweep();},60000);
 })();
 </script>
 <script>
@@ -11373,7 +11348,7 @@ window.pzOpenGuestOrder=async function(){
  });
  calculate();
 };
-setInterval(pzUpdateGuestOrderLock,15000);
+// Duplicate 15-second timer removed; the guarded timer above is the single scheduler.
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',pzUpdateGuestOrderLock,{once:true});else pzUpdateGuestOrderLock();
 window.vtItem=function(id){if(guardAdmin())return;let w=state.waterProducts.find(w=>w.id===id);
  if(!w){const n=prompt('Tên món mới');if(!n)return;w={id:uid('w'),name:n,opening:0,inQty:0,outQty:0,adjQty:0};state.waterProducts.push(w);}
@@ -11419,13 +11394,22 @@ window.vtLeave=async function(playerHint){
 };
 finishMyXeveSession=window.vtLeave;
 const q0=getSmartQueue;getSmartQueue=function(){const r=q0.apply(this,arguments);return Array.isArray(r)?r.filter(p=>!p.left):r;};
-const back=fn=>async function(){const r=await fn.apply(this,arguments);const p=isG()&&state.players.find(p=>p.left&&D(p.phone)===D(session.phone)&&p.roomId===session.roomId);if(p){p.left=false;saveState();renderAll();}return r;};
+function syncGuestDisplayName(){
+ const p=me(), name=String(session?.name||'').trim().slice(0,60);
+ if(!p||!name||!/^Khách \d{4}$/.test(String(p.name||''))||p.name===name)return false;
+ p.name=name; saveState();
+ const header=document.getElementById('headerUserInfo'); if(header)header.textContent=name;
+ if(typeof renderGuestHomeCard==='function')renderGuestHomeCard();
+ return true;
+}
+const back=fn=>async function(){const r=await fn.apply(this,arguments);const p=isG()&&state.players.find(p=>p.left&&D(p.phone)===D(session.phone)&&p.roomId===session.roomId);if(p){p.left=false;saveState();renderAll();}syncGuestDisplayName();return r;};
 handleGuestLogin=back(handleGuestLogin);submitGuestRequest=back(submitGuestRequest);
-setInterval(()=>{const p=me();if(p&&session.name&&/^Khách \d{4}$/.test(p.name)&&p.name!==session.name){p.name=session.name;saveState();renderAll();}},3000);
+if(typeof pzAfter==='function')pzAfter('renderAll',syncGuestDisplayName);
+document.addEventListener('DOMContentLoaded',syncGuestDisplayName);
 
 /* Vuốt xuống để làm mới, giữ đăng nhập */
 let y=null;addEventListener('touchstart',e=>y=scrollY<=0?e.touches[0].clientY:null,{passive:true});
-addEventListener('touchend',async e=>{if(y===null||e.changedTouches[0].clientY-y<130||e.target.closest('input,select,[style*="overflow"],.fixed'))return;y=null;toast('Đang làm mới…','info');if(sbClient)await pullFromSupabase();renderAll();},{passive:true});
+addEventListener('touchend',async e=>{if(y===null||e.changedTouches[0].clientY-y<130||e.target.closest('input,select,[style*="overflow"],.fixed'))return;y=null;toast('Đang làm mới…','info');const result=sbClient?await pullFromSupabase():'local';if(result!=='ok')renderAll();},{passive:true});
 const st=document.createElement('style');st.textContent=`[onclick*="submitGuestRequest('room')"],[onclick*="gSecRegister"],[onclick*="quickJoinFromQrContext"],#gLoginTabJoin,#gSecProfile [onclick*="switchTab('rooms')"]{background:#16a34a!important;color:#fff!important}html{overscroll-behavior-y:contain}`;document.head.appendChild(st);
 })();
 </script>
@@ -11921,7 +11905,7 @@ function scan(silent) {
 const save0 = saveState; saveState = function () { save0.apply(this, arguments); scan(true); };
 const all0 = renderAll; renderAll = function () { scan(); return all0.apply(this, arguments); };
 const dash0 = renderDashboard; renderDashboard = function () { dash0.apply(this, arguments); drawRevenue(); };
-setInterval(scan, 1500);
+// scan() is called by the saveState/renderAll hooks; avoid repeated full-state snapshots every 1.5s.
 
 /* ===== NÚT BẬT CHUÔNG (chủ sân) ===== */
 function fab(bottom, fn) {
@@ -11952,7 +11936,10 @@ const bell = fab(76, async () => {
   }
 });
 bell.textContent = '🔔 Bật chuông báo';
-setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
+const syncBellVisibility=()=>{bell.style.display=isOwner()?'block':'none';};
+syncBellVisibility();
+if(typeof pzAfter==='function'){pzAfter('renderAll',syncBellVisibility);pzAfter('switchTab',syncBellVisibility);}
+document.addEventListener('DOMContentLoaded',syncBellVisibility);
 })();
 </script>
 <style>body.pz-guest-mode :is([onclick^="openAddPlayerModal"],[onclick="openManualMatchModal()"],[onclick="autoPairMatch()"]){display:none!important}</style>
