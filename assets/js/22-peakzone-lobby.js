@@ -837,12 +837,15 @@
   }
   // Khi chủ sân khóa mõm, phía người xem ẩn cả hình lẫn tiếng của thành viên đó.
   function paint(el) {
-    const id = el.id.slice('pzlVid-'.length), v = el.querySelector('video'), audio = el.querySelector('audio'), soundBtn = el.querySelector('[data-meet-audio-enable]'), avatar = el.querySelector('.pzl-meet-avatar'), retryBtn = el.querySelector('[data-peer-retry]');
-    const blocked = muted.has(id === 'me' ? me?.id : id);
+    const id = el.id.slice('pzlVid-'.length);
+    const screenTile = id.startsWith('screen-');
+    const participantId = screenTile ? id.slice('screen-'.length) : id;
+    const v = el.querySelector('video'), audio = el.querySelector('audio'), soundBtn = el.querySelector('[data-meet-audio-enable]'), avatar = el.querySelector('.pzl-meet-avatar'), retryBtn = el.querySelector('[data-peer-retry]');
+    const blocked = muted.has(participantId === 'me' ? me?.id : participantId);
     const src = !el.media ? null : blocked ? new MediaStream() : el.media;
-    const state = id === 'me' ? selfMediaState() : (mediaStates.get(id) || { mic: true, camera: true, sharing: false });
+    const state = participantId === 'me' ? selfMediaState() : (mediaStates.get(participantId) || { mic: true, camera: true, sharing: false });
     const videoTrack = src?.getVideoTracks?.().find(t => t.readyState === 'live' && t.enabled !== false);
-    const hasVideoTrack = !!videoTrack && !blocked && state.camera !== false;
+    const hasVideoTrack = !!videoTrack && !blocked && (screenTile || state.camera !== false);
     const sourceChanged = el.shown !== blocked || el.source !== el.media;
     if (sourceChanged) {
       el.shown = blocked; el.source = el.media; el.videoReady = false;
@@ -862,7 +865,7 @@
     const frameReady = hasVideoTrack && el.videoReady === true && v.readyState >= 2 && v.videoWidth > 0;
     v.style.opacity = frameReady ? '1' : '0';
     if (avatar) avatar.hidden = frameReady;
-    if (retryBtn) retryBtn.hidden = !/Chưa nhận được media|Chưa nhận được hình ảnh|Không kết nối|Mất kết nối/.test(String(el.connectionStatus || ''));
+    if (retryBtn) retryBtn.hidden = screenTile || !/Chưa nhận được media|Chưa nhận được hình ảnh|Không kết nối|Mất kết nối/.test(String(el.connectionStatus || ''));
     if (audio) {
       const hasAudio = id !== 'me' && !!src?.getAudioTracks?.().some(t => t.readyState === 'live' && t.enabled !== false);
       audio.hidden = !hasAudio; audio.playsInline = true;
@@ -1018,9 +1021,13 @@
     const hiddenSet = hiddenChatMessages();
     const groupMessages = chats.filter(m => !m.directTo && !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId, hiddenSet));
     const groupEntrySeen = hasEnteredGroupChat();
+    const isMobileChatList = !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches);
     const searchBox = $('pzlChatSearch')?.closest('.pzl-conv-search');
-    if (searchBox) searchBox.hidden = !groupEntrySeen;
-    const people = (groupEntrySeen ? (cache[me.room] || []) : []).filter(e => e && e.id && e.id !== me.id)
+    // Laptop/desktop can search private members before opening the group.
+    // Mobile keeps the previous flow: show the group first, then private threads.
+    if (searchBox) searchBox.hidden = isMobileChatList && !groupEntrySeen;
+    const showPrivatePeople = groupEntrySeen || (!isMobileChatList && !!needle);
+    const people = (showPrivatePeople ? (cache[me.room] || []) : []).filter(e => e && e.id && e.id !== me.id)
       .filter(e => !needle || String(e.name || '').toLocaleLowerCase('vi').includes(needle) || chatPreview(chatPeerMessages(e.id).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0]).toLocaleLowerCase('vi').includes(needle))
       .sort((a,b) => Number(!!b.online)-Number(!!a.online) || String(a.name||'').localeCompare(String(b.name||''),'vi'));
     const latestByPeer = peer => chatPeerMessages(peer).filter(m => !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId, hiddenSet)).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0];
@@ -1037,7 +1044,10 @@
       if (isThreadHidden(e.id, last) && activeChatPeer !== e.id) return '';
       return `<div class="pzl-conversation-line"><button type="button" class="pzl-conversation${active}" data-chat-peer="${h(e.id)}"><span class="pzl-conv-avatar">${h(chatInitial(e.name))}<i class="${chatPeerOnline(e.id)?'online':''}"></i></span><span class="pzl-conv-copy"><b>${h(e.name || 'Thành viên')}</b><small>${h(chatPreview(last))}</small></span><span class="pzl-conv-meta"><small>${last ? h(chatTimeLabel(last.sentAt)) : (chatPeerOnline(e.id)?'Đang online':'')}</small>${count ? `<i>${count>99?'99+':count}</i>` : ''}</span></button><button type="button" class="pzl-conv-delete" data-chat-delete-thread="${h(e.id)}" title="Xóa cuộc trò chuyện" aria-label="Xóa cuộc trò chuyện với ${h(e.name || 'thành viên')}">🗑</button></div>`;
     }).join('');
-    const markup = groupRow + (memberRows || `<div class="pzl-conv-empty">${needle ? 'Không tìm thấy thành viên.' : 'Chưa có hội thoại riêng đang hiển thị.'}</div>`);
+    const emptyPrivateRow = needle
+      ? '<div class="pzl-conv-empty">Không tìm thấy thành viên phù hợp.</div>'
+      : (groupEntrySeen ? '<div class="pzl-conv-empty">Chưa có hội thoại riêng đang hiển thị.</div>' : '');
+    const markup = groupRow + (memberRows || emptyPrivateRow);
     if (box.innerHTML !== markup) box.innerHTML = markup;
     renderChatHeads();
   }
@@ -1477,6 +1487,8 @@
     const title = peer?.name || (activeChatPeer === 'group' ? 'Trà đá Vân Trì' : chatPeerName(activeChatPeer));
     const avatar = $('pzlChatHeaderAvatar'); if (avatar) avatar.textContent = activeChatPeer === 'group' ? '👥' : chatInitial(title);
     const titleEl = $('pzlChatHeaderTitle'); if (titleEl) titleEl.textContent = title;
+    const headerCallActions = $('pzlChatHeaderActions');
+    if (headerCallActions) headerCallActions.hidden = activeChatPeer === 'group';
     if (live) live.textContent = activeChatPeer === 'group' ? `${onlineCount} đang online` : (chatPeerOnline(activeChatPeer) ? 'Đang online' : 'Không hoạt động');
     if (subtitle) subtitle.textContent = activeChatPeer === 'group' ? `Nhóm chung · ${onlineCount} thành viên đang hoạt động` : 'Tin nhắn riêng tư · Chỉ hai người nhìn thấy';
     const composer = $('pzlText'); if (composer) composer.placeholder = activeChatPeer === 'group' ? 'Nhắn tin cho cả sảnh…' : `Nhắn riêng cho ${title}…`;
@@ -2108,12 +2120,18 @@
   const activeVideoTrack = () => screenTrack || stream?.getVideoTracks().find(t => t.readyState === 'live') || null;
   const localMicTrack = () => stream?.getAudioTracks().find(t => t.readyState === 'live') || null;
   function selfMediaState() {
-    const audio = localMicTrack(), video = activeVideoTrack();
+    const audio = localMicTrack();
+    const video = liveKitRoom
+      ? stream?.getVideoTracks().find(track => track.readyState === 'live')
+      : activeVideoTrack();
     return { mic: !!audio && audio.enabled !== false, camera: !!video && video.enabled !== false, sharing: !!screenTrack };
   }
   function localPreviewStream() {
-    const tracks = [localMicTrack(), activeVideoTrack()].filter(Boolean);
-    return new MediaStream(tracks);
+    // The self camera tile must stay the camera; a screen share gets its own tile.
+    const video = liveKitRoom
+      ? stream?.getVideoTracks().find(track => track.readyState === 'live')
+      : activeVideoTrack();
+    return new MediaStream([localMicTrack(), video].filter(Boolean));
   }
   function refreshLocalTile() {
     if (stream) tile('me', me?.isOwnerLounge ? 'Chủ sân (Bạn)' : 'Bạn', localPreviewStream());
@@ -2292,7 +2310,7 @@
   function tile(id, name, media, connectionStatus = '') {
     let el = $('pzlVid-' + id);
     if (!el) {
-      el = document.createElement('figure'); el.id = 'pzlVid-' + id; el.className = 'pzl-meet-tile';
+      el = document.createElement('figure'); el.id = 'pzlVid-' + id; el.className = 'pzl-meet-tile'; if (String(id).startsWith('screen-')) el.classList.add('pzl-meet-screen-tile');
       const safePeerId = String(id).replace(/[^A-Za-z0-9_-]/g, '');
       el.videoReady = false;
       el.innerHTML = `<video autoplay playsinline muted></video><audio autoplay playsinline hidden></audio><button type="button" class="pzl-meet-audio-enable" data-meet-audio-enable hidden>🔊 Chạm để bật tiếng</button><button type="button" class="pzl-meet-retry" data-peer-retry="${safePeerId}" hidden>↻ Thử kết nối lại</button><div class="pzl-meet-avatar" aria-hidden="true"></div><div class="pzl-meet-overlay"><span class="pzl-meet-name"></span><span class="pzl-meet-badges"></span></div>`;
@@ -2529,6 +2547,9 @@
   let directCallPeerId = '';
   let liveKitSdkPromise = null;
   const liveKitRemoteStreams = new Map();
+  // Keep screen-share video/audio separate from each participant's camera/microphone stream.
+  const liveKitRemoteScreenStreams = new Map();
+  const liveKitScreenTileId = id => `screen-${String(id || '').replace(/[^\w-]/g, '')}`;
 
   function ensureLiveKitStyles() {
     if ($('pzlLiveKitCallStyles')) return;
@@ -2538,12 +2559,36 @@
       #pzl #pzlVideos.pzl-meet-group-call{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-content:start;}
       #pzl .pzl-meet-tile{min-width:0;min-height:110px;}
       #pzl .pzl-meet-tile video{display:block;}
+      /* Call mode hides the lobby chrome and gives the video room the full viewport. */
+      #pzl.pzl-call-mode{inset:0!important;width:100vw!important;max-width:none!important;height:100dvh;height:100svh;overflow:hidden;padding:0!important;}
+      #pzl.pzl-call-mode>header,#pzl.pzl-call-mode>#pzlLobbyStatus,#pzl.pzl-call-mode>nav{display:none!important;}
+      #pzl.pzl-call-mode>main{display:flex;flex:1 1 auto;width:100%!important;max-width:none!important;height:100%;min-height:0;margin:0!important;padding:0!important;overflow:hidden;}
+      #pzl.pzl-call-mode #pzlPane-call{width:100%!important;max-width:none!important;height:100%;max-height:100%;min-height:0;border-radius:0!important;}
+      #pzl.pzl-call-mode .pzl-meet-head{flex:0 0 auto;padding:calc(7px + env(safe-area-inset-top,0px)) 12px 7px;}
+      #pzl.pzl-call-mode .pzl-meet-stage{flex:1 1 0;min-height:0;max-height:none;overflow:auto;align-items:flex-start;overscroll-behavior:contain;}
+      #pzl.pzl-call-mode #pzlCallBar{position:sticky;bottom:0;z-index:4;padding-bottom:max(8px,env(safe-area-inset-bottom));background:rgba(8,18,32,.98);}
+      #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-content:start;}
+      #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call .pzl-meet-tile{min-height:clamp(92px,15vh,145px);max-height:none;aspect-ratio:4/3;border-radius:11px;}
+      #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call .pzl-meet-tile video{aspect-ratio:4/3;object-fit:cover;}
+      @media(min-width:701px){
+        #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;align-content:start;}
+        #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call .pzl-meet-tile{min-height:160px;max-height:32vh;}
+      }
+      /* Screen shares get their own wide tile instead of competing with the camera track. */
+      #pzl.pzl-call-mode #pzlVideos .pzl-meet-screen-tile{grid-column:1/-1!important;width:100%;aspect-ratio:16/9;min-height:clamp(180px,32vh,420px);max-height:60vh;background:#050b14;border:1px solid #64748b;}
+      #pzl.pzl-call-mode #pzlVideos .pzl-meet-screen-tile video{object-fit:contain!important;background:#050b14;}
+      #pzl.pzl-call-mode #pzlVideos.pzl-meet-one-to-one .pzl-meet-screen-tile{position:relative!important;inset:auto!important;height:auto!important;max-height:60vh;min-height:clamp(180px,32vh,420px);}
+      #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call .pzl-meet-screen-tile{grid-column:1/-1!important;}
+      @media(max-width:700px){#pzl.pzl-call-mode #pzlVideos .pzl-meet-screen-tile{min-height:clamp(150px,28vh,260px);max-height:42vh;}}
+      @media(min-width:701px){#pzl.pzl-call-mode #pzlVideos .pzl-meet-screen-tile{min-height:260px;max-height:62vh;}}
       @media(max-width:700px){
-        #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-content:start;}
-        #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call .pzl-meet-tile{min-height:110px;border-radius:11px;}
-        #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call .pzl-meet-tile video{aspect-ratio:4/3;object-fit:cover;}
-        #pzl.pzl-call-mode .pzl-meet-stage{max-height:calc(100dvh - 210px);overflow:auto;align-items:start;}
-        #pzl.pzl-call-mode #pzlCallBar{position:sticky;bottom:env(safe-area-inset-bottom,0px);z-index:4;padding-bottom:max(8px,env(safe-area-inset-bottom));background:rgba(8,18,32,.96);}
+        #pzl.pzl-call-mode .pzl-meet-head{gap:7px;padding-left:10px;padding-right:10px;}
+        #pzl.pzl-call-mode .pzl-meet-head b{font-size:12px;}
+        #pzl.pzl-call-mode .pzl-meet-count{font-size:10px;padding:5px 8px;}
+        #pzl.pzl-call-mode .pzl-meet-stage{padding:7px;}
+        #pzl.pzl-call-mode .pzl-meet-controls{gap:6px;}
+        #pzl.pzl-call-mode .pzl-meet-control{width:62px;min-width:0;min-height:54px!important;padding:5px 3px!important;}
+        #pzl.pzl-call-mode .pzl-meet-end{min-width:66px;min-height:54px!important;padding:5px 4px!important;}
       }
     `;
     document.head.appendChild(style);
@@ -2619,12 +2664,23 @@
     if (!liveKitRoom) return;
     const LK = window.LivekitClient;
     const participant = liveKitRoom.localParticipant;
-    const tracks = liveKitLocalTracks();
-    stream = new MediaStream(tracks);
+    const cameraPublication = participant.getTrackPublication?.(LK.Track.Source.Camera);
+    const micPublication = participant.getTrackPublication?.(LK.Track.Source.Microphone);
+    const cameraTrack = cameraPublication?.track?.mediaStreamTrack || null;
+    const micTrack = micPublication?.track?.mediaStreamTrack || null;
+    stream = new MediaStream([cameraTrack, micTrack].filter(track => track && track.readyState === 'live'));
+
     const screenPublication = participant.getTrackPublication?.(LK.Track.Source.ScreenShare);
     screenTrack = screenPublication?.track?.mediaStreamTrack || null;
     screenStream = screenTrack ? new MediaStream([screenTrack]) : null;
     refreshLocalTile();
+
+    const localScreenId = liveKitScreenTileId('me');
+    if (screenStream && screenTrack?.readyState === 'live') {
+      tile(localScreenId, `${myName()} · Màn hình`, screenStream, 'Bạn đang chia sẻ màn hình');
+    } else {
+      $("pzlVid-" + localScreenId)?.remove();
+    }
     renderCall();
   }
 
@@ -2649,25 +2705,63 @@
     tile(id, name, remote, status);
   }
 
-  function attachLiveKitRemoteTrack(track, participant) {
+  function attachLiveKitRemoteTrack(track, participant, publication = null) {
     const id = String(participant?.identity || '').replace(/[^\w-]/g, '');
     if (!id || id === me?.id || !track?.mediaStreamTrack) return;
+    const LK = window.LivekitClient;
+    const source = publication?.source || track.source || '';
+    const isScreenTrack = source === LK.Track.Source.ScreenShare || source === 'screen_share';
+    const isScreenAudio = source === LK.Track.Source.ScreenShareAudio || source === 'screen_share_audio';
+    const nativeTrack = track.mediaStreamTrack;
+
+    if (isScreenTrack || isScreenAudio) {
+      let screen = liveKitRemoteScreenStreams.get(id);
+      if (!screen) { screen = new MediaStream(); liveKitRemoteScreenStreams.set(id, screen); }
+      if (!screen.getTracks().some(item => item.id === nativeTrack.id)) screen.addTrack(nativeTrack);
+      const state = mediaStates.get(id) || { mic: true, camera: true, sharing: true };
+      state.sharing = true;
+      mediaStates.set(id, state);
+      tile(liveKitScreenTileId(id), `${liveKitMemberName(participant)} · Màn hình`, screen, 'Đang chia sẻ màn hình');
+      updateMeetHeader();
+      return;
+    }
+
     ensureLiveKitParticipantTile(participant, 'Đang nhận media…');
     const remote = liveKitRemoteStreams.get(id);
-    const nativeTrack = track.mediaStreamTrack;
     if (remote && !remote.getTracks().some(item => item.id === nativeTrack.id)) remote.addTrack(nativeTrack);
     const state = mediaStates.get(id) || { mic: true, camera: true, sharing: false };
-    if (track.kind === 'video') state.camera = !track.isMuted;
-    if (track.kind === 'audio') state.mic = !track.isMuted;
+    if (source === LK.Track.Source.Camera || (track.kind === 'video' && !source)) state.camera = !track.isMuted;
+    if (source === LK.Track.Source.Microphone || (track.kind === 'audio' && !source)) state.mic = !track.isMuted;
     mediaStates.set(id, state);
     tile(id, liveKitMemberName(participant), remote, 'Đã nhận media');
   }
 
-  function detachLiveKitRemoteTrack(track, participant) {
+  function detachLiveKitRemoteTrack(track, participant, publication = null) {
     const id = String(participant?.identity || '').replace(/[^\w-]/g, '');
+    if (!id || !track?.mediaStreamTrack) return;
+    const LK = window.LivekitClient;
+    const source = publication?.source || track.source || '';
+    const isScreenTrack = source === LK.Track.Source.ScreenShare || source === LK.Track.Source.ScreenShareAudio || source === 'screen_share' || source === 'screen_share_audio';
+    const nativeTrack = track.mediaStreamTrack;
+    if (isScreenTrack) {
+      const screen = liveKitRemoteScreenStreams.get(id);
+      if (screen) {
+        try { screen.removeTrack(nativeTrack); } catch (_) {}
+        if (!screen.getTracks().some(item => item.readyState === 'live')) {
+          liveKitRemoteScreenStreams.delete(id);
+          $("pzlVid-" + liveKitScreenTileId(id))?.remove();
+          const state = mediaStates.get(id) || { mic: true, camera: true, sharing: false };
+          state.sharing = false;
+          mediaStates.set(id, state);
+        } else {
+          tile(liveKitScreenTileId(id), `${liveKitMemberName(participant)} · Màn hình`, screen, 'Đang chia sẻ màn hình');
+        }
+      }
+      updateMeetHeader();
+      return;
+    }
     const remote = liveKitRemoteStreams.get(id);
-    const nativeTrack = track?.mediaStreamTrack;
-    if (remote && nativeTrack) {
+    if (remote) {
       try { remote.removeTrack(nativeTrack); } catch (_) {}
       tile(id, liveKitMemberName(participant), remote, remote.getTracks().length ? 'Đã nhận media' : 'Đang chờ camera/micro…');
     }
@@ -2681,8 +2775,14 @@
       updateMeetHeader();
     });
     room.on(E.ParticipantDisconnected, participant => closePeer(String(participant.identity || '')));
-    room.on(E.TrackSubscribed, (track, publication, participant) => attachLiveKitRemoteTrack(track, participant));
-    room.on(E.TrackUnsubscribed, (track, publication, participant) => detachLiveKitRemoteTrack(track, participant));
+    room.on(E.TrackSubscribed, (track, publication, participant) => attachLiveKitRemoteTrack(track, participant, publication));
+    room.on(E.TrackUnsubscribed, (track, publication, participant) => detachLiveKitRemoteTrack(track, participant, publication));
+    if (E.LocalTrackPublished) room.on(E.LocalTrackPublished, publication => {
+      if (publication?.source === LK.Track.Source.ScreenShare) syncLiveKitLocalMirror();
+    });
+    if (E.LocalTrackUnpublished) room.on(E.LocalTrackUnpublished, publication => {
+      if (publication?.source === LK.Track.Source.ScreenShare) syncLiveKitLocalMirror();
+    });
     room.on(E.TrackMuted, (publication, participant) => {
       const id = String(participant?.identity || '');
       if (id && id !== me?.id) {
@@ -2713,7 +2813,7 @@
     room.on(E.Disconnected, () => {
       if (liveKitRoom !== room) return;
       liveKitRoom = null; stream = null; screenStream = null; screenTrack = null;
-      peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
+      peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); liveKitRemoteScreenStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
       document.querySelectorAll('#pzlVideos figure').forEach(el => el.remove());
       renderCall(); updateMeetHeader();
       toast('Cuộc gọi đã ngắt kết nối.', 'info');
@@ -2766,7 +2866,7 @@
       for (const participant of room.remoteParticipants.values()) {
         ensureLiveKitParticipantTile(participant, 'Đã vào phòng · đang chờ media');
         for (const publication of participant.trackPublications.values()) {
-          if (publication.track) attachLiveKitRemoteTrack(publication.track, participant);
+          if (publication.track) attachLiveKitRemoteTrack(publication.track, participant, publication);
         }
       }
       if (targetId) {
@@ -2795,7 +2895,7 @@
       }
       stream?.getTracks?.().forEach(track => { try { track.stop(); } catch (_) {} });
       stream = null; screenStream = null; screenTrack = null;
-      peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
+      peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); liveKitRemoteScreenStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
       const message = String(error?.message || 'Không kết nối được LiveKit.');
       toast(message, 'error');
       renderCall(); updateMeetHeader();
@@ -2885,13 +2985,37 @@
 
   async function toggleScreenShare() {
     if (!liveKitRoom) return;
+    const displayMedia = navigator.mediaDevices?.getDisplayMedia;
+    if (typeof displayMedia !== 'function') {
+      const mobile = !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches);
+      toast(mobile
+        ? 'Trình duyệt trên điện thoại này chưa hỗ trợ chia sẻ màn hình trong website. Hãy thử Safari/iOS hoặc trình duyệt mới có hỗ trợ Screen Capture; một số bản Chrome Android không hỗ trợ tính năng này.'
+        : 'Trình duyệt này chưa hỗ trợ chia sẻ màn hình. Hãy cập nhật Chrome, Edge hoặc Firefox và mở website bằng HTTPS.', 'warning');
+      return;
+    }
     try {
       const participant = liveKitRoom.localParticipant;
-      if (typeof participant.setScreenShareEnabled !== 'function') throw new Error('Trình duyệt này chưa hỗ trợ chia sẻ màn hình.');
-      await participant.setScreenShareEnabled(!participant.isScreenShareEnabled);
+      if (typeof participant.setScreenShareEnabled !== 'function') throw new Error('LiveKit SDK chưa hỗ trợ chia sẻ màn hình trên trình duyệt này.');
+      const enable = participant.isScreenShareEnabled !== true;
+      if (enable) {
+        // This method must run directly from the user's button gesture so the browser can show its picker.
+        const publication = await participant.setScreenShareEnabled(true, { audio: false, contentHint: 'detail' });
+        if (!participant.isScreenShareEnabled && !publication) throw new Error('Trình duyệt không tạo được luồng màn hình. Hãy kiểm tra quyền chia sẻ màn hình.');
+      } else {
+        await participant.setScreenShareEnabled(false);
+      }
       syncLiveKitLocalMirror();
       await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
-    } catch (error) { toast(error?.message || 'Không chia sẻ được màn hình.', 'error'); }
+    } catch (error) {
+      console.warn('[PeakZone screen share]', error?.name || 'Error', error?.message || error);
+      if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
+        toast('Bạn đã hủy hoặc chưa cấp quyền chọn màn hình. Hãy bấm Chia sẻ màn hình và chọn cửa sổ/màn hình muốn chia sẻ.', 'info');
+      } else if (error?.name === 'NotReadableError') {
+        toast('Không thể đọc màn hình đang chọn. Hãy đóng hộp thoại chia sẻ khác rồi thử lại.', 'error');
+      } else {
+        toast(error?.message || 'Không chia sẻ được màn hình. Hãy kiểm tra hỗ trợ của trình duyệt và thử lại.', 'error');
+      }
+    }
   }
 
   function clearPendingDirectCall() {
@@ -2917,7 +3041,7 @@
     stream?.getTracks?.().forEach(track => { try { track.stop(); } catch (_) {} });
     screenStream?.getTracks?.().forEach(track => { try { track.stop(); } catch (_) {} });
     stream = null; screenStream = null; screenTrack = null;
-    peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
+    peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); liveKitRemoteScreenStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
     document.querySelectorAll('#pzlVideos figure').forEach(el => el.remove());
     $('pzlVid-me')?.remove();
     renderCall(); updateMeetHeader();
@@ -2926,8 +3050,9 @@
   function closePeer(id) {
     const peer = peers.get(id);
     if (peer?.videoFrameTimer) clearTimeout(peer.videoFrameTimer);
-    peers.delete(id); mediaStates.delete(id); liveKitRemoteStreams.delete(id);
+    peers.delete(id); mediaStates.delete(id); liveKitRemoteStreams.delete(id); liveKitRemoteScreenStreams.delete(id);
     $('pzlVid-' + String(id).replace(/[^\w-]/g, ''))?.remove();
+    $('pzlVid-' + liveKitScreenTileId(id))?.remove();
     updateMeetHeader();
   }
 
@@ -2946,7 +3071,7 @@
   function updateMeetHeader() {
     const count = $('pzlMeetCount');
     const videoGrid = $('pzlVideos');
-    const tileCount = videoGrid?.querySelectorAll('figure').length || 0;
+    const tileCount = videoGrid?.querySelectorAll('figure:not(.pzl-meet-screen-tile)').length || 0;
     if (count) count.textContent = `${tileCount} người trong cuộc gọi`;
     if (videoGrid) {
       videoGrid.classList.toggle('pzl-meet-one-to-one', tileCount === 2);
@@ -2991,6 +3116,7 @@
   function show(t) {
     tab = t; pick = -1;
     $('pzl')?.classList.toggle('pzl-call-mode', t === 'call');
+    if (t === 'call') ensureLiveKitStyles();
     const isGame = t === 'chess' || t === 'xiangqi';
     const pane = isGame ? 'game' : t;
     const navTab = isGame ? 'boardrooms' : t;
@@ -3305,6 +3431,7 @@
 #pzl .pzl-meet-head b{font-size:14px;font-weight:900;color:#f8fafc}
 #pzl .pzl-meet-head small{display:block;color:#a9b8ca;font-size:11px;margin-top:3px}
 #pzl .pzl-meet-count{padding:6px 10px;border-radius:999px;background:#283548;color:#e2e8f0;font-size:11px;font-weight:800;white-space:nowrap}
+#pzl .pzl-meet-minimize{width:34px;min-width:34px!important;height:34px;min-height:34px!important;padding:0!important;border:1px solid #475569!important;border-radius:50%!important;background:#26364b!important;color:#e2e8f0!important;font-size:22px!important;line-height:1}
 #pzl .pzl-meet-stage{position:relative;display:flex;flex:1 1 auto;min-height:220px;overflow:auto;padding:14px;background:radial-gradient(ellipse at top,#26364b 0%,#111827 68%)}
 #pzl #pzlVideos{flex:1 1 auto;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-content:center;align-items:center;gap:12px;margin:0 auto;max-width:1200px}
 #pzl #pzlVideos figure.pzl-meet-tile{position:relative;aspect-ratio:16/9;min-height:180px;max-height:calc(60vh - 30px);background:#263548;border:1px solid #46556a;border-radius:16px;box-shadow:0 8px 24px #0004;overflow:hidden}
@@ -3412,6 +3539,12 @@
 #pzl .pzl-chat-header-icon{flex:0 0 40px;width:40px;height:40px;border-radius:50%;color:#205a84;font-weight:900}
 #pzl .pzl-chat-header-title{flex:1;min-width:0}
 #pzl .pzl-chat-header-title b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pzl .pzl-chat-header-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+#pzl .pzl-chat-header-actions[hidden]{display:none!important}
+#pzl .pzl-chat-header-call{display:grid;place-items:center;width:36px;min-width:36px!important;height:36px;min-height:36px!important;padding:0!important;border:1px solid #cfe1ee!important;border-radius:50%!important;background:#edf7ff!important;color:#176da7!important;box-shadow:none!important}
+#pzl .pzl-chat-header-call.video{background:#eaf8f2!important;color:#0d8064!important;border-color:#ccebdd!important}
+#pzl .pzl-chat-header-call svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#pzl .pzl-chat-header-call:active{transform:scale(.96)}
 #pzl .pzl-chat-back{display:none!important;width:34px;min-width:34px!important;height:34px;min-height:34px!important;padding:0!important;border-radius:50%!important;background:#eef5fb!important;color:#1a557e!important;font-size:26px!important;line-height:1}
 #pzl .pzl-message-search{height:32px;margin:7px 12px 0;flex:0 0 auto}
 #pzl .pzl-message-search input{font-size:11px!important}
@@ -3478,8 +3611,11 @@
  #pzl .pzl-conversation{min-height:70px!important}
  #pzl #pzlLog{padding:9px 8px}
  #pzl .pzl-chat-body{max-width:86%}
- #pzl .pzl-chat-header{padding:8px}
+ #pzl .pzl-chat-header{padding:8px;gap:6px}
  #pzl .pzl-chat-live{font-size:9px;padding:4px 6px}
+ #pzl .pzl-chat-header-actions{gap:4px}
+ #pzl .pzl-chat-header-call{width:32px;min-width:32px!important;height:32px;min-height:32px!important}
+ #pzl .pzl-chat-header-call svg{width:16px;height:16px}
  #pzl #pzlForm{gap:5px;padding:7px 6px calc(7px + env(safe-area-inset-bottom,0px))}
  #pzl .pzl-chat-tool,#pzl .pzl-chat-send{width:34px;min-width:34px;height:34px;min-height:34px}
 }
@@ -3588,7 +3724,7 @@
 <button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
-</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa Sân Pickleball Vân Trì ra màn hình chính" aria-label="Cài Sân Pickleball Vân Trì ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa Sân Pickleball Vân Trì ra màn hình chính" aria-label="Cài Sân Pickleball Vân Trì ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người để chat riêng…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span><div id="pzlChatHeaderActions" class="pzl-chat-header-actions" hidden aria-label="Gọi riêng"><button type="button" class="pzl-chat-header-call" data-chat-call="mic" aria-label="Gọi thoại" title="Gọi thoại"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5 8 3l3 4-2 2c1.1 2.2 2.8 3.9 5 5l2-2 4 3-1.5 3c-.4.8-1.3 1.2-2.2 1-6.6-1.5-11.3-6.2-12.8-12.8-.2-.9.2-1.8 1-2.2Z"/></svg></button><button type="button" class="pzl-chat-header-call video" data-chat-call="video" aria-label="Gọi video" title="Gọi video"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg></button></div></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
   <div class="pzl-sticker-tabs" role="tablist" aria-label="Danh mục nhãn dán">
     <button type="button" class="active" data-chat-sticker-category="all" aria-pressed="true">✨ Tất cả</button>
     <button type="button" data-chat-sticker-category="vantri-funny" aria-pressed="false">😂 Anh Vân Trì</button>
@@ -3619,7 +3755,7 @@
   </div>
   <button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m21 3-7.2 18-3.8-7-7-3.8L21 3Z"/><path d="M10 14 21 3"/></svg></button>
 </form></div></div></section>
-<section id="pzlPane-call" hidden><div class="pzl-meet-head"><div><b>📹 Trà đá Vân Trì · Phòng họp</b><small id="pzlMeetStatus">Chưa tham gia cuộc gọi</small></div><span class="pzl-meet-count" id="pzlMeetCount">0 người trong cuộc gọi</span></div><div class="pzl-meet-stage"><div id="pzlMeetEmpty" class="pzl-meet-empty"><span class="symbol">🎥</span><b>Cuộc gọi video và micro</b><small>Tham gia bằng micro hoặc camera. Thành viên và chủ sân cùng sử dụng một giao diện.</small></div><div id="pzlVideos"></div></div><div id="pzlMeetPrejoin" class="pzl-meet-prejoin"><b>Sẵn sàng tham gia?</b><p>Chọn cách vào phòng họp. Bạn có thể bật hoặc tắt micro và camera trong cuộc gọi.</p><div class="pzl-meet-join-actions"><button type="button" class="pzl-meet-join secondary" data-call="mic">🎙 Tham gia bằng mic</button><button type="button" class="pzl-meet-join" data-call="video">📹 Tham gia bằng video</button></div></div><div id="pzlCallBar"></div></section></main>`;
+<section id="pzlPane-call" hidden><div class="pzl-meet-head"><div><b>📹 Trà đá Vân Trì · Phòng họp</b><small id="pzlMeetStatus">Chưa tham gia cuộc gọi</small></div><span class="pzl-meet-count" id="pzlMeetCount">0 người trong cuộc gọi</span><button type="button" class="pzl-meet-minimize" data-do="hide" aria-label="Thu nhỏ phòng video" title="Thu nhỏ phòng video">⌄</button></div><div class="pzl-meet-stage"><div id="pzlMeetEmpty" class="pzl-meet-empty"><span class="symbol">🎥</span><b>Cuộc gọi video và micro</b><small>Tham gia bằng micro hoặc camera. Thành viên và chủ sân cùng sử dụng một giao diện.</small></div><div id="pzlVideos"></div></div><div id="pzlMeetPrejoin" class="pzl-meet-prejoin"><b>Sẵn sàng tham gia?</b><p>Chọn cách vào phòng họp. Bạn có thể bật hoặc tắt micro và camera trong cuộc gọi.</p><div class="pzl-meet-join-actions"><button type="button" class="pzl-meet-join secondary" data-call="mic">🎙 Tham gia bằng mic</button><button type="button" class="pzl-meet-join" data-call="video">📹 Tham gia bằng video</button></div></div><div id="pzlCallBar"></div></section></main>`;
     document.body.appendChild(el);
     const floatingClose = document.createElement('button');
     floatingClose.id = 'pzlChatFloatingClose';
