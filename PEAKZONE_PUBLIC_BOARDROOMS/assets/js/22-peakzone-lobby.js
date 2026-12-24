@@ -501,7 +501,7 @@
     hangUp();
     if (tellServer) rpc('pz_lobby_leave', { p_token: token }).catch(fail);
     if (channel) { sbClient.removeChannel(channel); channel = null; }
-    me = null; keep(); chats.length = 0; cursor = null; muted = new Set(); game = null; invite = null; if($('pzlVoicePreview')){$('pzlVoicePreview').hidden=true;$('pzlVoicePreview').innerHTML='';}
+    me = null; keep(); chats.length = 0; cursor = null; muted = new Set(); game = null; invite = null; activeChatPeer='group'; chatSearch=''; messageSearch=''; replyDraft=null; chatReadMarkers.clear(); if($('pzlVoicePreview')){$('pzlVoicePreview').hidden=true;$('pzlVoicePreview').innerHTML='';}
     if ($('pzl')) $('pzl').hidden = true;
   }
   async function guestTick() {
@@ -708,6 +708,13 @@
 
   /* ---------- Chat ---------- */
   const chats = [];
+  let activeChatPeer = 'group';
+  let chatSearch = '';
+  let messageSearch = '';
+  let replyDraft = null;
+  let voiceDraftRecipient = 'group';
+  let voiceDraftReply = null;
+  const chatReadMarkers = new Map(); // key: readerId|peerId -> last read event id
   function voiceAssemblyKey(m) { return String(m.from || '') + ':' + String(m.voiceId || ''); }
   function dataUrlBlob(dataUrl, mime) {
     const comma=String(dataUrl||'').indexOf(','); if(comma<0)throw new Error('Invalid audio chunk');
@@ -722,7 +729,7 @@
       const parts=a.parts.map(x=>dataUrlBlob(x,a.mime));
       const blob=new Blob(parts,{type:a.mime||'audio/webm'});
       const url=URL.createObjectURL(blob); voiceObjectUrls.add(url);
-      chats.push({messageId:a.messageId || '',sentAt:a.sentAt || Date.now(),name:a.name,text:'',audioUrl:url,from:a.from,voice:true,recalled:false});
+      chats.push({messageId:a.messageId || '',eventId:Number(a.eventId)||0,sentAt:a.sentAt || Date.now(),name:a.name,text:'',audioUrl:url,from:a.from,directTo:a.directTo||null,replyTo:a.replyTo||null,voice:true,recalled:false,reactions:[]});
       voiceAssemblies.delete(a.key);
       if(chats.length>200) { const old=chats.shift(); if(old.audioUrl){URL.revokeObjectURL(old.audioUrl);voiceObjectUrls.delete(old.audioUrl);} }
       renderChat(); if(tab!=='chat')$('pzlTab-chat')?.classList.add('new');
@@ -739,6 +746,85 @@
   }
   function chatTimeLabel(v) { return new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(chatMillis(v))); }
   function chatInitial(name) { return String(name || 'K').trim().split(/\s+/).slice(-2).map(x=>x[0]||'').join('').toUpperCase() || 'K'; }
+  function chatPeerName(peerId) {
+    const entry = member(peerId);
+    if (entry?.name) return String(entry.name);
+    const last = chats.find(x => x.from === peerId || x.directTo === peerId);
+    return last?.name || 'Thành viên';
+  }
+  function chatPeerOnline(peerId) {
+    const entry = member(peerId);
+    return !!(entry && (entry.online === true || entry.online === 1 || entry.online === 'true' || entry.online === 't'));
+  }
+  function chatPeerMessages(peerId) {
+    return chats.filter(m => (m.from === me?.id && m.directTo === peerId) || (m.from === peerId && m.directTo === me?.id));
+  }
+  function chatPreview(m) {
+    if (!m) return 'Bắt đầu trò chuyện';
+    if (m.recalled) return 'Tin nhắn đã thu hồi';
+    if (m.imageData) return '📷 Hình ảnh';
+    if (m.audioUrl || m.audio || m.voice) return '🎙 Tin nhắn thoại';
+    return String(m.text || 'Tin nhắn').replace(/\s+/g,' ').slice(0,54);
+  }
+  function unreadCount(peerId) {
+    const marker = Number(chatReadMarkers.get(`${me?.id}|${peerId}`) || 0);
+    return chatPeerMessages(peerId).filter(m => m.from === peerId && m.directTo === me?.id && Number(m.eventId) > marker).length;
+  }
+  function renderConversations() {
+    const box = $('pzlChatConversations');
+    if (!box || !me) return;
+    const needle = chatSearch.trim().toLocaleLowerCase('vi');
+    const groupMessages = chats.filter(m => !m.directTo && !['read','reaction'].includes(m.kind));
+    const people = (cache[me.room] || []).filter(e => e && e.id && e.id !== me.id)
+      .filter(e => !needle || String(e.name || '').toLocaleLowerCase('vi').includes(needle) || chatPreview(chatPeerMessages(e.id).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0]).toLocaleLowerCase('vi').includes(needle))
+      .sort((a,b) => Number(!!b.online)-Number(!!a.online) || String(a.name||'').localeCompare(String(b.name||''),'vi'));
+    const latestByPeer = peer => chatPeerMessages(peer).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0];
+    const groupLast = groupMessages.slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0];
+    const groupActive = activeChatPeer === 'group' ? ' active' : '';
+    const groupSub = groupLast ? `${groupLast.name || 'Thành viên'}: ${chatPreview(groupLast)}` : 'Trò chuyện với tất cả thành viên';
+    const groupUnread = 0;
+    const groupRow = `<button type="button" class="pzl-conversation${groupActive}" data-chat-peer="group"><span class="pzl-conv-avatar group">👥</span><span class="pzl-conv-copy"><b>Trà đá Vân Trì</b><small>${h(groupSub)}</small></span><span class="pzl-conv-meta"><small>${groupLast ? h(chatTimeLabel(groupLast.sentAt)) : ''}</small>${groupUnread ? `<i>${groupUnread}</i>` : ''}</span></button>`;
+    const memberRows = people.map(e => {
+      const last = latestByPeer(e.id), count = unreadCount(e.id), active = activeChatPeer === e.id ? ' active' : '';
+      return `<button type="button" class="pzl-conversation${active}" data-chat-peer="${h(e.id)}"><span class="pzl-conv-avatar">${h(chatInitial(e.name))}<i class="${chatPeerOnline(e.id)?'online':''}"></i></span><span class="pzl-conv-copy"><b>${h(e.name || 'Thành viên')}</b><small>${h(chatPreview(last))}</small></span><span class="pzl-conv-meta"><small>${last ? h(chatTimeLabel(last.sentAt)) : (chatPeerOnline(e.id)?'Đang online':'')}</small>${count ? `<i>${count>99?'99+':count}</i>` : ''}</span></button>`;
+    }).join('');
+    box.innerHTML = groupRow + (memberRows || `<div class="pzl-conv-empty">${needle ? 'Không tìm thấy thành viên.' : 'Chưa có thành viên khác trong phòng.'}</div>`);
+  }
+  function currentThreadMessages() {
+    if (activeChatPeer === 'group') return chats.filter(m => !m.directTo && !['read','reaction'].includes(m.kind));
+    return chatPeerMessages(activeChatPeer).filter(m => !['read','reaction'].includes(m.kind));
+  }
+  function renderReplyPreview() {
+    const box = $('pzlReplyPreview');
+    if (!box) return;
+    if (!replyDraft) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = `<div class="pzl-reply-preview"><span><b>↩ Đang trả lời ${h(replyDraft.name || 'thành viên')}</b><small>${h(chatPreview(replyDraft))}</small></span><button type="button" data-chat-cancel-reply aria-label="Hủy trả lời">✕</button></div>`;
+  }
+  function markCurrentThreadRead() {
+    const messenger = $('pzlMessenger');
+    if (!me || activeChatPeer === 'group' || tab !== 'chat' || $('pzlPane-chat')?.hidden || !messenger?.classList.contains('thread-open')) return;
+    const peer = activeChatPeer;
+    const latest = chatPeerMessages(peer).filter(m => m.from === peer && m.directTo === me.id && Number(m.eventId)>0)
+      .sort((a,b)=>Number(b.eventId)-Number(a.eventId))[0];
+    if (!latest) return;
+    const key = `${me.id}|${peer}`;
+    if (Number(chatReadMarkers.get(key)||0) >= Number(latest.eventId)) return;
+    chatReadMarkers.set(key, Number(latest.eventId));
+    post('chat',{kind:'read',directTo:peer,readThroughEventId:Number(latest.eventId)})
+      .then(ok=>{if(ok)pull();else chatReadMarkers.delete(key);})
+      .catch(()=>chatReadMarkers.delete(key));
+  }
+  function openChatThread(peerId) {
+    if (!me) return;
+    if (peerId !== 'group' && !member(peerId)) return toast('Thành viên này không còn trong sảnh.', 'warning');
+    activeChatPeer = peerId || 'group';
+    replyDraft = null;
+    $('pzlMessenger')?.classList.add('thread-open');
+    const search = $('pzlMessageSearch'); if (search) { search.value=''; messageSearch=''; }
+    renderChat();
+    markCurrentThreadRead();
+  }
   function addChat(m) {
     if (m.kind === 'recall') {
       const target = String(m.targetMessageId || ''); if (!target) return;
@@ -747,56 +833,121 @@
       if (old) { old.recalled = true; old.text = ''; old.audio = ''; old.imageData = ''; if (old.audioUrl) { URL.revokeObjectURL(old.audioUrl); voiceObjectUrls.delete(old.audioUrl); old.audioUrl = ''; } }
       renderChat(); return;
     }
+    if (m.kind === 'reaction') {
+      const target = chats.find(x => x.messageId === String(m.targetMessageId || ''));
+      if (target) {
+        target.reactions = Array.isArray(target.reactions) ? target.reactions : [];
+        target.reactions = target.reactions.filter(x => x.from !== m.from);
+        target.reactions.push({from:m.from,emoji:m.emoji});
+        renderChat();
+      }
+      return;
+    }
+    if (m.kind === 'read') {
+      const key = `${m.from}|${m.directTo}`;
+      chatReadMarkers.set(key, Math.max(Number(chatReadMarkers.get(key)||0), Number(m.readThroughEventId)||0));
+      renderChat();
+      return;
+    }
     if(m.kind==='voice_chunk') {
       const key=voiceAssemblyKey(m), total=Number(m.total), index=Number(m.index);
       if(!m.voiceId || !Number.isInteger(total)||total<1||total>50000||!Number.isInteger(index)||index<0||index>=total||typeof m.audio!=='string'||!m.audio.startsWith('data:audio/'))return;
-      let a=voiceAssemblies.get(key); if(!a){a={key,from:m.from,name:String(m.name||'Khách'),total,mime:m.mime||'audio/webm',parts:new Array(total),done:false};voiceAssemblies.set(key,a);}
+      let a=voiceAssemblies.get(key); if(!a){a={key,from:m.from,name:String(m.name||'Khách'),directTo:m.directTo||null,total,mime:m.mime||'audio/webm',parts:new Array(total),done:false};voiceAssemblies.set(key,a);}
       if(a.total!==total)return; a.parts[index]=m.audio; addCompletedVoice(a); return;
     }
     if(m.kind==='voice_done') {
       const key=voiceAssemblyKey(m); let a=voiceAssemblies.get(key);
-      if(!a){a={key,from:m.from,name:String(m.name||'Khách'),total:Number(m.total),mime:m.mime||'audio/webm',parts:new Array(Number(m.total)),done:true};voiceAssemblies.set(key,a);}
-      a.messageId=m.messageId || a.messageId || ''; a.sentAt=m.sentAt || a.sentAt || Date.now();
-      a.done=true; a.total=Number(m.total)||a.total; addCompletedVoice(a); return;
+      if(!a){a={key,from:m.from,name:String(m.name||'Khách'),directTo:m.directTo||null,total:Number(m.total),mime:m.mime||'audio/webm',parts:new Array(Number(m.total)),done:true};voiceAssemblies.set(key,a);}
+      a.messageId=m.messageId || a.messageId || ''; a.eventId=Number(m.eventId)||a.eventId||0; a.sentAt=m.sentAt || a.sentAt || Date.now(); a.directTo=m.directTo||a.directTo||null; a.replyTo=m.replyTo||a.replyTo||null;
+      a.done=true; a.total=Number(m.total)||a.total; addCompletedVoice(a); renderConversations(); return;
     }
     const audio = typeof m.audio === 'string' && m.audio.startsWith('data:audio/') && m.audio.length <= 500000 ? m.audio : '';
     const imageData = typeof m.imageData === 'string' && /^data:image\/(?:webp|jpeg|png);base64,/i.test(m.imageData) && m.imageData.length <= 380000 ? m.imageData : '';
     const messageId = String(m.messageId || '');
-    chats.push({ messageId, sentAt: m.sentAt || Date.now(), name: String(m.name || 'Khách').slice(0, 60), text: String(m.text || '').slice(0, 500), audio, imageData, from: m.from, recalled: recalledChatIds.has(messageId) });
-    if (chats.length > 200) { const old=chats.shift(); if(old.audioUrl){URL.revokeObjectURL(old.audioUrl);voiceObjectUrls.delete(old.audioUrl);} }
-    renderChat();
+    chats.push({ messageId, eventId:Number(m.eventId)||0, sentAt:m.sentAt||Date.now(), name:String(m.name||'Khách').slice(0,60),
+      text:String(m.text||'').slice(0,500), audio, imageData, from:m.from, directTo:m.directTo||null,
+      replyTo:m.replyTo||null, recalled:recalledChatIds.has(messageId), reactions:[], kind:m.kind||'text' });
+    if (chats.length > 500) { const old=chats.shift(); if(old.audioUrl){URL.revokeObjectURL(old.audioUrl);voiceObjectUrls.delete(old.audioUrl);} }
+    renderChat(); renderConversations();
     if (tab !== 'chat') $('pzlTab-chat')?.classList.add('new');
+    else markCurrentThreadRead();
   }
   function renderChat() {
     const box = $('pzlLog'); if (!box || !me) return;
     const live = $('pzlChatLive'), subtitle = $('pzlChatSubtitle');
     const onlineCount = (cache[me.room] || []).filter(e => e && (e.online === true || e.online === 1 || e.online === 'true' || e.online === 't')).length;
-    if (live) live.textContent = onlineCount ? `${onlineCount} đang online` : 'Đang kết nối';
-    if (subtitle) subtitle.textContent = onlineCount ? `${onlineCount} thành viên đang hoạt động trong sảnh` : 'Trò chuyện cùng thành viên trong sảnh';
+    const peer = activeChatPeer === 'group' ? null : member(activeChatPeer);
+    const title = peer?.name || (activeChatPeer === 'group' ? 'Trà đá Vân Trì' : chatPeerName(activeChatPeer));
+    const avatar = $('pzlChatHeaderAvatar'); if (avatar) avatar.textContent = activeChatPeer === 'group' ? '👥' : chatInitial(title);
+    const titleEl = $('pzlChatHeaderTitle'); if (titleEl) titleEl.textContent = title;
+    if (live) live.textContent = activeChatPeer === 'group' ? `${onlineCount} đang online` : (chatPeerOnline(activeChatPeer) ? 'Đang online' : 'Không hoạt động');
+    if (subtitle) subtitle.textContent = activeChatPeer === 'group' ? `Nhóm chung · ${onlineCount} thành viên đang hoạt động` : 'Tin nhắn riêng tư · Chỉ hai người nhìn thấy';
+    const composer = $('pzlText'); if (composer) composer.placeholder = activeChatPeer === 'group' ? 'Nhắn tin cho cả sảnh…' : `Nhắn riêng cho ${title}…`;
+    const messenger = $('pzlMessenger'); if (messenger) messenger.classList.toggle('thread-open', !!messenger.classList.contains('thread-open'));
+    const searchBar = $('pzlMessageSearch');
+    const needle = (messageSearch || '').trim().toLocaleLowerCase('vi');
+    const visibleMessages = currentThreadMessages().filter(m => !needle || `${m.name} ${m.text}`.toLocaleLowerCase('vi').includes(needle));
     let lastDay = '';
-    box.innerHTML = chats.map(m => {
+    box.innerHTML = visibleMessages.map(m => {
       const day = chatDateKey(m.sentAt); let divider = '';
       if (day !== lastDay) { divider = `<div class="pzl-chat-day"><span>${h(chatDateLabel(m.sentAt))}</span></div>`; lastDay = day; }
       const mine = m.from === me.id, ownClass = mine ? ' mine' : '';
       const body = m.recalled ? '<div class="pzl-chat-recalled">↶ Tin nhắn đã thu hồi</div>'
         : (m.imageData ? `<img class="pzl-chat-image" src="${h(m.imageData)}" alt="Ảnh được gửi trong chat" loading="lazy">`
         : m.audioUrl ? `<audio controls preload="metadata" src="${m.audioUrl}"></audio>`
-        : m.audio ? `<audio controls preload="none" src="${m.audio}"></audio>`
+        : m.audio ? `<audio controls preload="none" src="${h(m.audio)}"></audio>`
         : `<div class="pzl-chat-text">${h(m.text)}</div>`);
+      const quote = m.replyTo ? `<div class="pzl-chat-quote"><b>${h(m.replyTo.name || 'Tin nhắn được trả lời')}</b><small>${h(m.replyTo.text || 'Tin nhắn')}</small></div>` : '';
+      const reactions = (m.reactions||[]).reduce((acc,x)=>{acc[x.emoji]=(acc[x.emoji]||0)+1;return acc;},{});
+      const reactionHtml = Object.entries(reactions).map(([emoji,count])=>`<span class="pzl-reaction-chip">${h(emoji)} ${count}</span>`).join('');
       const canRecall = mine && !!m.messageId && !m.recalled;
-      return `${divider}<article class="pzl-chat-row${ownClass}">${!mine ? `<div class="pzl-chat-avatar" aria-hidden="true">${h(chatInitial(m.name))}</div>` : ''}<div class="pzl-chat-body">${!mine ? `<div class="pzl-chat-sender">${h(m.name)}</div>` : ''}<div class="pzl-chat-bubble">${body}<div class="pzl-chat-time">${h(chatTimeLabel(m.sentAt))}</div></div>${canRecall ? `<button class="pzl-chat-recall" type="button" data-chat-recall="${h(m.messageId)}">Thu hồi</button>` : ''}</div></article>`;
-    }).join('') || '<div class="pzl-chat-empty"><span>👋</span><b>Chưa có tin nhắn</b><small>Hãy gửi lời chào đầu tiên trong sảnh.</small></div>';
+      const readKey = `${m.directTo}|${me.id}`;
+      const read = mine && m.directTo && Number(chatReadMarkers.get(readKey)||0)>=Number(m.eventId) ? '<span class="pzl-chat-read">Đã xem</span>' : '';
+      const menu = `<div class="pzl-message-actions"><button type="button" data-chat-reply="${h(m.messageId)}" title="Trả lời" aria-label="Trả lời">↩</button><button type="button" data-chat-react-menu="${h(m.messageId)}" title="Thả cảm xúc" aria-label="Thả cảm xúc">☺</button>${canRecall?`<button type="button" data-chat-recall="${h(m.messageId)}" title="Thu hồi" aria-label="Thu hồi">↶</button>`:''}</div><div class="pzl-reaction-menu" data-reaction-menu="${h(m.messageId)}" hidden>${['👍','❤️','😂','😮','😢','👏'].map(e=>`<button type="button" data-chat-reaction="${e}" data-message-id="${h(m.messageId)}" aria-label="Thả ${e}">${e}</button>`).join('')}</div>`;
+      return `${divider}<article class="pzl-chat-row${ownClass}">${!mine ? `<div class="pzl-chat-avatar" aria-hidden="true">${h(chatInitial(m.name))}</div>` : ''}<div class="pzl-chat-body">${!mine ? `<div class="pzl-chat-sender">${h(m.name)}</div>` : ''}<div class="pzl-chat-bubble">${quote}${body}<div class="pzl-chat-time">${h(chatTimeLabel(m.sentAt))} ${read}</div></div>${reactionHtml ? `<div class="pzl-message-reactions">${reactionHtml}</div>` : ''}${menu}</div></article>`;
+    }).join('') || `<div class="pzl-chat-empty"><span>👋</span><b>${needle?'Không tìm thấy tin nhắn':'Chưa có tin nhắn'}</b><small>${needle?'Thử từ khóa khác.':'Hãy gửi lời chào đầu tiên trong cuộc trò chuyện.'}</small></div>`;
     box.scrollTop = box.scrollHeight;
+    renderReplyPreview();
+    renderConversations();
   }
   async function recallChatMessage(messageId) {
     const msg = chats.find(x => x.messageId === messageId);
     if (!msg || msg.from !== me?.id || msg.recalled) return;
-    if (!confirm('Thu hồi tin nhắn này với tất cả thành viên trong sảnh?')) return;
+    if (!confirm('Thu hồi tin nhắn này trong cuộc trò chuyện?')) return;
     try {
       const result = await rpc('pz_room_send', { p_token: me.token, p_event: 'chat', p_payload: { kind:'recall', targetMessageId:messageId } });
       if (result?.status === 'ok') { await pull(); toast('Đã thu hồi tin nhắn.', 'success'); }
       else toast(result?.status === 'recall_denied' ? 'Không thể thu hồi tin nhắn này.' : 'Chưa thu hồi được tin nhắn.', 'error');
     } catch (e) { toast('Không thu hồi được tin nhắn: ' + (e?.message || 'lỗi kết nối'), 'error'); }
+  }
+  async function reactToChatMessage(messageId, emoji) {
+    const target = chats.find(x => x.messageId === messageId);
+    if (!target || !me || imMuted()) return;
+    try {
+      const result = await post('chat', { kind:'reaction', targetMessageId:messageId, emoji });
+      if (result) await pull(); else toast('Chưa gửi được cảm xúc.', 'error');
+    } catch (e) { toast(e?.message || 'Chưa gửi được cảm xúc.', 'error'); }
+  }
+  function setChatReply(messageId) {
+    const msg = chats.find(x => x.messageId === messageId);
+    if (!msg || msg.recalled) return;
+    replyDraft = msg;
+    renderReplyPreview();
+    $('pzlText')?.focus();
+  }
+  function insertChatEmoji(emoji) {
+    const input = $('pzlText'); if (!input) return;
+    const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? input.value.length;
+    input.value = input.value.slice(0,start) + emoji + input.value.slice(end);
+    input.focus(); input.setSelectionRange(start+emoji.length,start+emoji.length);
+    $('pzlEmojiPicker').hidden = true;
+  }
+  function chatEnvelope(payload, recipient=activeChatPeer, reply=replyDraft) {
+    const out = Object.assign({}, payload);
+    if (recipient && recipient !== 'group') out.directTo = recipient;
+    else delete out.directTo;
+    if (reply?.messageId && !out.replyToId) out.replyToId = reply.messageId;
+    return out;
   }
   function renderVoicePreview() {
     const box=$('pzlVoicePreview'); if(!box)return;
@@ -805,7 +956,7 @@
     box.hidden=false;
     box.innerHTML=`<div class="pzl-voice-preview-card"><b>🎧 Nghe lại tin thoại trước khi gửi</b><audio controls preload="metadata" src="${voiceDraftUrl}"></audio><div><button type="button" data-voice-send class="go">Gửi tin thoại</button><button type="button" data-voice-retake>Ghi lại</button><button type="button" data-voice-cancel class="bad">Hủy</button></div><small>Tin thoại chỉ được gửi sau khi bạn bấm “Gửi tin thoại”.</small></div>`;
   }
-  function clearVoiceDraft(){if(voiceDraftUrl){URL.revokeObjectURL(voiceDraftUrl);voiceDraftUrl='';}voiceDraftBlob=null;voiceDraftParts=[];renderVoicePreview();}
+  function clearVoiceDraft(){if(voiceDraftUrl){URL.revokeObjectURL(voiceDraftUrl);voiceDraftUrl='';}voiceDraftBlob=null;voiceDraftParts=[];voiceDraftRecipient='group';voiceDraftReply=null;renderVoicePreview();}
   function blobToDataUrl(blob){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result||''));r.onerror=reject;r.readAsDataURL(blob);});}
   async function sendVoiceDraft(){
     if(!me||!voiceDraftParts.length||chatSending||imMuted())return;
@@ -817,12 +968,13 @@
       for(let i=0;i<parts.length;i++){
         const audio=await blobToDataUrl(parts[i]);
         if(audio.length>450000)throw new Error('Một đoạn ghi âm quá lớn. Hãy ghi lại ở môi trường yên tĩnh hoặc giảm thời lượng mỗi lần.');
-        const ok=await post('chat',{kind:'voice_chunk',voiceId,index:i,total:parts.length,mime:voiceMime,audio});
+        const ok=await post('chat',chatEnvelope({kind:'voice_chunk',voiceId,index:i,total:parts.length,mime:voiceMime,audio},voiceDraftRecipient,voiceDraftReply));
         if(!ok)throw new Error('Máy chủ từ chối một đoạn ghi âm.');
         if(preview){const status=preview.querySelector('small');if(status)status.textContent=`Đang gửi đoạn ${i+1}/${parts.length}…`;}
       }
-      const done=await post('chat',{kind:'voice_done',voiceId,total:parts.length,mime:voiceMime});
+      const done=await post('chat',chatEnvelope({kind:'voice_done',voiceId,total:parts.length,mime:voiceMime},voiceDraftRecipient,voiceDraftReply));
       if(!done)throw new Error('Không xác nhận được tin thoại hoàn chỉnh.');
+      if (voiceDraftReply && replyDraft?.messageId===voiceDraftReply.messageId) { replyDraft=null; renderReplyPreview(); }
       clearVoiceDraft();await pull();toast('Đã gửi tin thoại.','success');
     }catch(e){console.warn('[PeakZone voice send]',e);toast(e?.message||'Không gửi được tin thoại.','error');if(preview)preview.querySelectorAll('button').forEach(b=>b.disabled=false);}
     finally{chatSending=false;if(btn)btn.disabled=imMuted();if(btn)btn.textContent='🎤 Ghi voice';}
@@ -836,6 +988,7 @@
     if (!me || chatSending || imMuted() || voiceRecorder?.state==='recording') return;
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('Trình duyệt này chưa hỗ trợ ghi âm.', 'error');
     clearVoiceDraft();
+    voiceDraftRecipient = activeChatPeer; voiceDraftReply = replyDraft;
     try {
       voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       voiceChunks = [];
@@ -892,17 +1045,18 @@
   }
   async function sendChatImage(file) {
     if (!me || chatSending || imMuted()) return;
+    const recipient = activeChatPeer, reply = replyDraft;
     const pick = $('pzlImagePick'); if (pick) pick.disabled = true;
     try {
       const payload = await prepareChatImage(file);
-      const ok = await sendChatPayload(payload);
-      if (ok) toast('Đã gửi ảnh vào Trà đá Vân Trì.', 'success');
+      const ok = await sendChatPayload(payload, recipient, reply);
+      if (ok) toast(recipient === 'group' ? 'Đã gửi ảnh vào Trà đá Vân Trì.' : `Đã gửi ảnh riêng cho ${chatPeerName(recipient)}.`, 'success');
       else toast('Chưa gửi được ảnh. Hãy thử lại.', 'error');
     } catch (e) { toast(e?.message || 'Không gửi được ảnh.', 'error'); }
     finally { if (pick) pick.disabled = imMuted(); const input = $('pzlImageFile'); if (input) input.value = ''; }
   }
 
-  async function sendChatPayload(payload) {
+  async function sendChatPayload(payload, recipient=activeChatPeer, reply=replyDraft) {
     if (chatSending || !me || imMuted()) return false;
     chatSending = true;
     const sendBtn = $('pzlSend'), voiceBtn = $('pzlVoice'), imageBtn = $('pzlImagePick');
@@ -910,8 +1064,8 @@
     if (voiceBtn) voiceBtn.disabled = true;
     if (imageBtn) imageBtn.disabled = true;
     try {
-      const ok = await post('chat', payload);
-      if (ok) await pull();
+      const ok = await post('chat', chatEnvelope(payload, recipient, reply));
+      if (ok) { if (reply?.messageId && replyDraft?.messageId===reply.messageId) { replyDraft=null; renderReplyPreview(); } await pull(); }
       return ok;
     } finally {
       chatSending = false;
@@ -1310,6 +1464,7 @@
       if ($('pzlPublicBoards')) $('pzlPublicBoards').hidden = true;
     }
     renderGames();
+    if (t === 'chat') { renderChat(); markCurrentThreadRead(); }
   }
   function renderPanel() {
     if (!me || !$('pzl')) return;
@@ -1364,6 +1519,7 @@
     $('pzlMembers').innerHTML = memberViewTools + renderMemberRows(list, room, memberView);
     if ($('pzlTab-list')) $('pzlTab-list').textContent = (ownerLounge || socialMode) ? '👥 Thành viên' : '🎟️ Điểm danh';
     renderGames();
+    renderConversations();
   }
   function build() {
     if ($('pzl')) return;
@@ -1527,6 +1683,10 @@
 #pzl .pzl-chat-time{margin-top:4px;text-align:right;color:#76899a;font-size:9px;font-weight:650}
 #pzl .pzl-chat-bubble audio{display:block;width:min(260px,68vw);max-width:100%;margin:1px 0 3px}
 #pzl .pzl-chat-image{display:block;width:auto;max-width:min(100%,340px);max-height:340px;object-fit:contain;border-radius:10px;margin:2px 0 4px;background:#e5edf3}
+#pzl .pzl-chat-image{cursor:zoom-in;transition:transform .15s ease}
+#pzlChatImageLightbox{position:fixed;inset:0;z-index:10070;background:rgba(5,13,24,.92);display:flex;align-items:center;justify-content:center;padding:24px;backdrop-filter:blur(5px)}
+#pzlChatImageLightbox img{display:block;max-width:min(94vw,1200px);max-height:88dvh;object-fit:contain;border-radius:12px;box-shadow:0 20px 70px #0008}
+#pzlChatImageLightbox .pzl-chat-lightbox-close{position:absolute;top:max(14px,env(safe-area-inset-top,0px));right:18px;width:44px;min-width:44px;height:44px;min-height:44px;border-radius:50%;background:#fff;color:#18334b;font-size:30px;line-height:1;padding:0}
 #pzl .pzl-chat-recalled{color:#6b7b89;font-size:12px;font-style:italic;padding:2px 4px}
 #pzl .pzl-chat-recall{margin:3px 7px 0 0;padding:2px 5px!important;min-height:0!important;background:transparent!important;border:0!important;color:#60758a!important;font-size:10px!important;font-weight:700!important;text-decoration:underline}
 #pzl .pzl-chat-empty{height:100%;min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;color:#607589;text-align:center}
@@ -1586,7 +1746,88 @@
  #pzl .pzl-meet-control{width:68px;min-height:58px!important;border-radius:13px!important}
  #pzl .pzl-meet-control small,#pzl .pzl-meet-end small{font-size:9px}
 }
-#toastContainer{z-index:10050!important}`;
+#toastContainer{z-index:10050!important}
+/* Zalo-inspired 1:1 + group messenger */
+#pzl #pzlPane-chat{height:min(74dvh,760px);min-height:420px;padding:0!important;overflow:hidden}
+#pzl .pzl-messenger{display:flex;width:100%;height:100%;min-height:0;background:#eaf1f7;border:1px solid #d6e1eb;border-radius:16px;overflow:hidden}
+#pzl .pzl-conversations{width:290px;flex:0 0 290px;min-width:0;background:#fff;border-right:1px solid #dbe4ec;display:flex;flex-direction:column;min-height:0}
+#pzl .pzl-conv-head{display:flex;align-items:center;justify-content:space-between;padding:16px 15px 11px;color:#17344d}
+#pzl .pzl-conv-head b{display:block;font-size:18px;font-weight:900}
+#pzl .pzl-conv-head small{display:block;color:#78899a;font-size:11px;margin-top:2px}
+#pzl .pzl-conv-head-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:#e9f4ff;color:#1671b5;font-size:20px}
+#pzl .pzl-conv-search,#pzl .pzl-message-search{display:flex;align-items:center;gap:8px;margin:0 12px 10px;padding:0 11px;height:38px;border:1px solid #e0e8ef;border-radius:10px;background:#f4f7fa;color:#6b7f91}
+#pzl .pzl-conv-search span,#pzl .pzl-message-search span{font-size:22px;line-height:1}
+#pzl .pzl-conv-search input,#pzl .pzl-message-search input{min-width:0;border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;color:#20384b!important;padding:7px 0!important;font-size:12px!important}
+#pzl .pzl-conv-list{flex:1;overflow:auto;padding:0 7px 10px}
+#pzl .pzl-conversation{display:flex;width:100%;align-items:center;gap:10px;padding:10px 8px!important;margin:3px 0;background:#fff!important;color:#20384b!important;border:1px solid transparent!important;border-radius:12px!important;text-align:left;min-height:66px!important}
+#pzl .pzl-conversation:hover{background:#f3f8fc!important}
+#pzl .pzl-conversation.active{background:#eaf4ff!important;border-color:#cde3f8!important}
+#pzl .pzl-conv-avatar{position:relative;width:42px;height:42px;flex:0 0 42px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#d7ecff,#e5e5ff);color:#235782;font-size:12px;font-weight:900;border:1px solid #c9dff0}
+#pzl .pzl-conv-avatar.group{font-size:19px;background:linear-gradient(135deg,#d9f4e9,#dff0ff)}
+#pzl .pzl-conv-avatar i{position:absolute;right:0;bottom:0;width:11px;height:11px;border-radius:50%;background:#aab6c2;border:2px solid #fff}
+#pzl .pzl-conv-avatar i.online{background:#16b879}
+#pzl .pzl-conv-copy{min-width:0;flex:1;display:block}
+#pzl .pzl-conv-copy b{display:block;font-size:12px;color:#18364e;font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pzl .pzl-conv-copy small{display:block;margin-top:4px;font-size:10px;color:#77899a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pzl .pzl-conv-meta{display:flex;flex-direction:column;align-items:flex-end;gap:7px;flex:0 0 auto;color:#91a0ae}
+#pzl .pzl-conv-meta small{font-size:9px;white-space:nowrap}
+#pzl .pzl-conv-meta i{min-width:18px;height:18px;padding:0 5px;border-radius:20px;background:#1686d9;color:#fff;display:grid;place-items:center;font-size:9px;font-style:normal;font-weight:900}
+#pzl .pzl-conv-empty{padding:20px 12px;color:#8292a2;text-align:center;font-size:11px}
+#pzl .pzl-chat-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:#eaf1f7}
+#pzl .pzl-chat-header{min-height:65px}
+#pzl .pzl-chat-header-icon{flex:0 0 40px;width:40px;height:40px;border-radius:50%;color:#205a84;font-weight:900}
+#pzl .pzl-chat-header-title{flex:1;min-width:0}
+#pzl .pzl-chat-header-title b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pzl .pzl-chat-back{display:none!important;width:34px;min-width:34px!important;height:34px;min-height:34px!important;padding:0!important;border-radius:50%!important;background:#eef5fb!important;color:#1a557e!important;font-size:26px!important;line-height:1}
+#pzl .pzl-message-search{height:32px;margin:7px 12px 0;flex:0 0 auto}
+#pzl .pzl-message-search input{font-size:11px!important}
+#pzl #pzlLog{flex:1;min-height:0;max-height:none;padding:12px 14px}
+#pzl .pzl-chat-row{gap:8px;margin:11px 0}
+#pzl .pzl-chat-avatar{width:32px;height:32px;flex-basis:32px;font-size:10px}
+#pzl .pzl-chat-bubble{padding:9px 11px 6px;border-radius:16px 16px 16px 5px;max-width:100%}
+#pzl .pzl-chat-row.mine .pzl-chat-bubble{border-radius:16px 16px 5px 16px}
+#pzl .pzl-chat-text{font-size:13px;line-height:1.5}
+#pzl .pzl-chat-quote{padding:7px 9px;margin:0 0 7px;border-left:3px solid #5b9ccf;background:#edf5fc;border-radius:6px;display:grid;gap:3px}
+#pzl .pzl-chat-quote b{font-size:10px;color:#275b80}
+#pzl .pzl-chat-quote small{font-size:11px;color:#61778a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:250px}
+#pzl .pzl-chat-read{color:#1686d9;font-weight:850;margin-left:4px}
+#pzl .pzl-message-actions{display:flex;gap:4px;align-items:center;opacity:.78;margin:3px 4px 0}
+#pzl .pzl-message-actions button{min-height:25px!important;height:25px;padding:1px 7px!important;border:1px solid #d8e2eb!important;border-radius:14px!important;background:#fff!important;color:#516a80!important;font-size:12px!important;line-height:1}
+#pzl .pzl-chat-row.mine .pzl-message-actions{justify-content:flex-end}
+#pzl .pzl-message-actions button:hover{background:#e6f3ff!important;color:#176da9!important}
+#pzl .pzl-reaction-menu{display:flex;gap:3px;margin:2px 4px;padding:4px;background:#fff;border:1px solid #dce6ef;border-radius:20px;width:max-content;box-shadow:0 3px 12px #173b5a18}
+#pzl .pzl-reaction-menu[hidden]{display:none!important}
+#pzl .pzl-reaction-menu button{min-height:28px!important;min-width:28px;padding:2px!important;background:transparent!important;color:#273d50!important;font-size:17px!important}
+#pzl .pzl-message-reactions{display:flex;gap:4px;flex-wrap:wrap;margin:3px 5px}
+#pzl .pzl-reaction-chip{padding:3px 7px;border-radius:14px;background:#fff;border:1px solid #d7e3ed;color:#34516a;font-size:10px}
+#pzl #pzlReplyPreview{padding:5px 10px 0;background:#fff}
+#pzl .pzl-reply-preview{display:flex;align-items:center;justify-content:space-between;gap:8px;border-left:3px solid #178bd0;background:#eef6fd;border-radius:8px;padding:7px 9px;color:#254d6a}
+#pzl .pzl-reply-preview span{display:grid;min-width:0;gap:2px}
+#pzl .pzl-reply-preview b{font-size:10px}
+#pzl .pzl-reply-preview small{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pzl .pzl-reply-preview button{min-height:28px!important;width:28px;padding:0!important;background:transparent!important;color:#64788a!important}
+#pzl .pzl-emoji-picker{display:flex;flex-wrap:wrap;gap:4px;padding:7px 10px;background:#fff;border-top:1px solid #e1e9ef}
+#pzl .pzl-emoji-picker[hidden]{display:none!important}
+#pzl .pzl-emoji-picker button{min-height:34px!important;width:36px;padding:2px!important;background:#f0f6fb!important;color:#24394e!important;font-size:19px!important}
+#pzl #pzlForm{min-height:60px;gap:7px;padding:9px 10px calc(9px + env(safe-area-inset-bottom,0px))}
+#pzl .pzl-chat-tool,#pzl .pzl-chat-send{width:38px;min-width:38px;height:38px;min-height:38px;font-size:18px!important}
+@media(max-width:700px){
+ #pzl #pzlPane-chat{height:calc(100dvh - 205px);min-height:360px;border-radius:12px}
+ #pzl .pzl-conversations{width:100%;flex:1 1 100%;border-right:0}
+ #pzl .pzl-chat-main{width:100%;flex:1 1 100%}
+ #pzl .pzl-messenger.thread-open .pzl-conversations{display:none}
+ #pzl .pzl-messenger:not(.thread-open) .pzl-chat-main{display:none}
+ #pzl .pzl-chat-back{display:inline-grid!important;place-items:center}
+ #pzl .pzl-conv-head{padding:12px}
+ #pzl .pzl-conversation{min-height:70px!important}
+ #pzl #pzlLog{padding:9px 8px}
+ #pzl .pzl-chat-body{max-width:86%}
+ #pzl .pzl-chat-header{padding:8px}
+ #pzl .pzl-chat-live{font-size:9px;padding:4px 6px}
+ #pzl #pzlForm{gap:5px;padding:7px 6px calc(7px + env(safe-area-inset-bottom,0px))}
+ #pzl .pzl-chat-tool,#pzl .pzl-chat-send{width:34px;min-width:34px;height:34px;min-height:34px}
+}
+`;
     document.head.appendChild(css);
     const el = document.createElement('div'); el.id = 'pzl';
     el.innerHTML = `<header class="row" style="padding-top:calc(8px + env(safe-area-inset-top,0px))"><b id="pzlTitle"></b><span><button type="button" data-do="hide">Thu nhỏ</button> <button type="button" data-do="leave" class="bad">Thoát phòng</button></span></header>
@@ -1599,13 +1840,46 @@
 <button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
-</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-chat-header"><div class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b>🍵 Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><div id="pzlLog" aria-live="polite"></div><div id="pzlVoicePreview" hidden></div><form id="pzlForm"><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại">🎙</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn">➤</button></form></section>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger thread-open" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><div><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><span class="pzl-conv-head-icon">💬</span></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><form id="pzlForm"><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼️</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại" title="Tin nhắn thoại">🎙</button><button id="pzlEmojiToggle" class="pzl-chat-tool" type="button" data-chat-emoji-toggle aria-label="Biểu tượng cảm xúc" title="Biểu tượng cảm xúc">😊</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn">➤</button></form></div></div></section>
 <section id="pzlPane-call" hidden><div class="pzl-meet-head"><div><b>📹 Trà đá Vân Trì · Phòng họp</b><small id="pzlMeetStatus">Chưa tham gia cuộc gọi</small></div><span class="pzl-meet-count" id="pzlMeetCount">0 người trong cuộc gọi</span></div><div class="pzl-meet-stage"><div id="pzlMeetEmpty" class="pzl-meet-empty"><span class="symbol">🎥</span><b>Cuộc gọi video và micro</b><small>Tham gia bằng micro hoặc camera. Thành viên và chủ sân cùng sử dụng một giao diện.</small></div><div id="pzlVideos"></div></div><div id="pzlMeetPrejoin" class="pzl-meet-prejoin"><b>Sẵn sàng tham gia?</b><p>Chọn cách vào phòng họp. Bạn có thể bật hoặc tắt micro và camera trong cuộc gọi.</p><div class="pzl-meet-join-actions"><button type="button" class="pzl-meet-join secondary" data-call="mic">🎙 Tham gia bằng mic</button><button type="button" class="pzl-meet-join" data-call="video">📹 Tham gia bằng video</button></div></div><div id="pzlCallBar"></div></section></main>`;
     document.body.appendChild(el);
+    el.addEventListener('click', ev => {
+      const image = ev.target.closest('#pzlLog .pzl-chat-image');
+      if (!image || !me) return;
+      ev.preventDefault();
+      const overlay = document.createElement('div');
+      overlay.id = 'pzlChatImageLightbox';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-label', 'Xem ảnh trong tin nhắn');
+      const closeButton = document.createElement('button');
+      closeButton.type = 'button';
+      closeButton.className = 'pzl-chat-lightbox-close';
+      closeButton.textContent = '×';
+      closeButton.setAttribute('aria-label', 'Đóng ảnh');
+      const fullImage = document.createElement('img');
+      fullImage.src = image.src;
+      fullImage.alt = image.alt || 'Ảnh trong cuộc trò chuyện';
+      overlay.append(closeButton, fullImage);
+      const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+      const onKey = event => { if (event.key === 'Escape') close(); };
+      overlay.addEventListener('click', event => { if (event.target === overlay || event.target === closeButton) close(); });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(overlay);
+      closeButton.focus();
+    });
     el.addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b || !me) return;
       const d = b.dataset;
       if (d.tab) show(d.tab);
+      else if (d.chatPeer) openChatThread(d.chatPeer);
+      else if (d.chatBack !== undefined) $('pzlMessenger')?.classList.remove('thread-open');
+      else if (d.chatReply) setChatReply(d.chatReply);
+      else if (d.chatCancelReply !== undefined) { replyDraft=null; renderReplyPreview(); }
+      else if (d.chatReactMenu) { const menu=document.querySelector(`[data-reaction-menu=\"${CSS.escape(d.chatReactMenu)}\"]`); if(menu)menu.hidden=!menu.hidden; }
+      else if (d.chatReaction) { const menu=b.closest('.pzl-reaction-menu'); if(menu)menu.hidden=true; reactToChatMessage(d.messageId,d.chatReaction); }
+      else if (d.chatInsertEmoji) insertChatEmoji(d.chatInsertEmoji);
+      else if (d.chatEmojiToggle !== undefined) $('pzlEmojiPicker').hidden = !$('pzlEmojiPicker').hidden;
       else if (d.chatImagePick !== undefined) $('pzlImageFile')?.click();
       else if (b.dataset.voiceSend!==undefined) sendVoiceDraft();
       else if (b.dataset.voiceRetake!==undefined) { clearVoiceDraft(); startVoiceMessage(); }
@@ -1631,6 +1905,8 @@
       else if (d.call === 'screen') toggleScreenShare();
       else gameClick(b);
     });
+    $('pzlChatSearch').addEventListener('input', ev => { chatSearch=ev.target.value||''; renderConversations(); });
+    $('pzlMessageSearch').addEventListener('input', ev => { messageSearch=ev.target.value||''; renderChat(); });
     $('pzlForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       const input = $('pzlText'), text = input.value.trim(); if (!text || !me || chatSending) return;
