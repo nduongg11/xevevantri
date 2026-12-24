@@ -2333,7 +2333,7 @@
 <button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
-</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa PEAKZONE ra màn hình chính" aria-label="Cài PEAKZONE ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-pz-install-app title="Đưa Sân Pickleball Vân Trì ra màn hình chính" aria-label="Cài Sân Pickleball Vân Trì ra màn hình chính">⌂</button><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
   <div class="pzl-sticker-tabs" role="tablist" aria-label="Danh mục nhãn dán">
     <button type="button" class="active" data-chat-sticker-category="all" aria-pressed="true">✨ Tất cả</button>
     <button type="button" data-chat-sticker-category="vantri-funny" aria-pressed="false">😂 Anh Vân Trì</button>
@@ -2397,7 +2397,7 @@
       const b = ev.target.closest('button'); if (!b || !me) return;
       const d = b.dataset;
       if (d.tab) { show(d.tab); syncChatFabVisibility(); }
-      else if (d.chatBubbleEnable !== undefined) { setChatFabDismissed(false); renderChatHeads(); syncChatFabVisibility(); toast('Đã bật bong bóng Trà đá Vân Trì.','success'); }
+      else if (d.chatBubbleEnable !== undefined) { setChatFabDismissed(false); renderChatHeads(); syncChatFabVisibility(); toast('Đã bật bong bóng Trà đá Vân Trì. Biểu tượng sẽ nằm ở góc dưới màn hình.','success'); }
       else if (d.pzInstallApp !== undefined) { ev.preventDefault(); installPeakZonePwa(); }
       else if (d.chatPeer) openChatThread(d.chatPeer);
       else if (d.chatFloatClose !== undefined) { ev.preventDefault(); ev.stopPropagation(); closeFloatingChatWindow(); }
@@ -2701,12 +2701,12 @@
   });
   window.addEventListener('appinstalled', () => {
     deferredPzInstallPrompt = null;
-    toast('PEAKZONE đã được thêm vào màn hình chính.', 'success');
+    toast('Sân Pickleball Vân Trì đã được thêm vào màn hình chính.', 'success');
   });
   function installPeakZonePwa() {
     const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
     if (standalone) {
-      toast('PEAKZONE đã chạy như ứng dụng trên điện thoại này.', 'info');
+      toast('Sân Pickleball Vân Trì đang chạy như ứng dụng trên điện thoại này.', 'info');
       return;
     }
     const promptEvent = deferredPzInstallPrompt;
@@ -2715,15 +2715,15 @@
       // prompt() is called synchronously from the user's button tap.
       promptEvent.prompt();
       promptEvent.userChoice.then(choice => {
-        if (choice?.outcome === 'accepted') toast('Đã thêm PEAKZONE vào màn hình chính.', 'success');
+        if (choice?.outcome === 'accepted') toast('Đã thêm Sân Pickleball Vân Trì vào màn hình chính.', 'success');
       }).catch(error => console.warn('[PEAKZONE install prompt]', error));
       return;
     }
     const ua = navigator.userAgent || '';
     if (/iPhone|iPad|iPod/i.test(ua)) {
-      toast('Trên iPhone/iPad: mở trang bằng Safari → Chia sẻ → Thêm vào Màn hình chính → bật “Mở dưới dạng ứng dụng” → Thêm.', 'info');
+      toast('Trên iPhone/iPad: mở Sân Pickleball Vân Trì bằng Safari → Chia sẻ → Thêm vào Màn hình chính → bật “Mở dưới dạng ứng dụng” → Thêm.', 'info');
     } else {
-      toast('Mở menu ⋮ của Chrome → “Cài đặt ứng dụng” hoặc “Thêm vào màn hình chính”.', 'info');
+      toast('Mở menu ⋮ của Chrome → “Cài đặt ứng dụng” hoặc “Thêm vào màn hình chính” để cài Sân Pickleball Vân Trì.', 'info');
     }
   }
 
@@ -2814,7 +2814,7 @@
   chatFab.setAttribute('aria-label', 'Mở danh sách cuộc trò chuyện Trà đá Vân Trì');
   chatFab.title = 'Trà đá Vân Trì · Danh sách trò chuyện';
   chatFab.innerHTML = `<span class="pzl-chat-fab-emoji" aria-hidden="true">🍵</span>`;
-  chatFab.style.cssText = 'position:fixed;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:10005;width:48px;height:48px;min-width:48px;min-height:48px;padding:0;border:1px solid #ffffff88;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#1597e5b8,#1766c2b8);color:#fff;opacity:.4;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 3px 10px #0b477433;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;transition:opacity .18s ease,box-shadow .18s ease,transform .18s ease';
+  chatFab.style.cssText = 'position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:10005;width:48px;height:48px;min-width:48px;min-height:48px;padding:0;border:1px solid #ffffff88;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#1597e5b8,#1766c2b8);color:#fff;opacity:.42;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 3px 10px #0b477433;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;transition:opacity .18s ease,box-shadow .18s ease,transform .18s ease';
   const chatFabStyle = document.createElement('style');
   chatFabStyle.id = 'pzlChatFabStyle';
   chatFabStyle.textContent = `
@@ -2853,15 +2853,15 @@
     #pzl.pzl-chat-floating-shell #pzlChatFloatingClose{display:grid!important}
     #pzl.pzl-chat-floating-shell #pzlLog{min-height:0!important}
     @media(max-width:700px){
-      #pzlChatFab{width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;right:9px!important;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;opacity:.28!important}
+      #pzlChatFab{width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;right:max(9px,env(safe-area-inset-right,0px))!important;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;opacity:.4!important}
       #pzlChatFab:hover,#pzlChatFab:focus-visible,#pzlChatFab:active{opacity:.86!important}
       #pzlChatHeadsTray{display:none!important}
       #pzlChatFab .pzl-chat-fab-emoji{font-size:22px}
       #pzlChatFab svg{width:24px;height:24px}
       #pzl.pzl-chat-floating-shell.chat-mobile-mode{height:100dvh!important;min-height:100dvh!important;overflow:visible!important;background:transparent!important}
-      #pzl.pzl-chat-floating-shell.chat-mobile-mode>main{top:auto!important;left:8px!important;right:8px!important;bottom:calc(76px + env(safe-area-inset-bottom,0px))!important;width:auto!important;height:min(78dvh,720px)!important;min-height:340px!important;max-width:none!important;border-radius:18px!important}
+      #pzl.pzl-chat-floating-shell.chat-mobile-mode>main{top:auto!important;left:8px!important;right:8px!important;bottom:calc(76px + env(safe-area-inset-bottom,0px))!important;width:auto!important;height:min(78dvh,720px)!important;min-height:min(340px,calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 100px))!important;max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 100px)!important;max-width:none!important;border-radius:18px!important}
       #pzl.pzl-chat-floating-shell.chat-mobile-mode #pzlPane-chat{border-radius:18px!important}
-      #pzl.pzl-chat-floating-shell.chat-mobile-mode .pzl-chat-header{padding-top:8px!important}
+      #pzl.pzl-chat-floating-shell.chat-mobile-mode .pzl-chat-header{padding-top:calc(8px + env(safe-area-inset-top,0px))!important}
     }
     @media(min-width:701px){#pzl.pzl-chat-floating-shell .pzl-chat-header{padding-right:10px}}
   `;
@@ -2877,9 +2877,10 @@
     syncChatFabVisibility();
   }
   function syncChatFabVisibility() {
-    const panelOpen = !!($('pzl') && !$('pzl').hidden);
     const canUseChat = session?.role === 'guest' || (session?.role === 'admin' && !!me?.isOwnerLounge);
-    const shouldHide = !canUseChat || chatFabDismissed || (!chatFloatingOpen && panelOpen && tab === 'chat');
+    // Do not hide the launcher just because the full Chat tab is open: the
+    // explicit “Hiện bong bóng chat” action lives inside that tab.
+    const shouldHide = !canUseChat || chatFabDismissed;
     if (chatFab.hidden !== shouldHide) chatFab.hidden = shouldHide;
     if (chatHeadsTray) {
       const hideHeads = shouldHide || !chatFloatingOpen || chatHeadPeerIds().length === 0;

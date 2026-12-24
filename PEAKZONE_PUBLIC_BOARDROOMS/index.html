@@ -6,14 +6,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="PEAKZONE">
+<meta name="apple-mobile-web-app-title" content="Sân Pickleball Vân Trì">
+<meta name="application-name" content="Sân Pickleball Vân Trì">
 <meta name="theme-color" content="#101c2c">
-<link rel="manifest" href="/manifest.json?v=20261224-transparent-03">
+<link rel="manifest" href="/manifest.json?v=20261224-brand-safe-01">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/icons/peakzone-v3-transparent-32.png?v=20261224-transparent-03">
 <link rel="icon" type="image/png" sizes="48x48" href="/assets/icons/peakzone-v3-transparent-48.png?v=20261224-transparent-03">
 <link rel="shortcut icon" href="/assets/icons/peakzone-v3-transparent-favicon.ico?v=20261224-transparent-03">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/peakzone-v3-transparent-apple-touch-icon.png?v=20261224-transparent-03">
-<title>Pickleball Vân Trì — Quản Lý Hoạt Động &amp; Nộp &amp; Húp Pickleball</title>
+<title>Sân Pickleball Vân Trì — Quản lý hoạt động sân &amp; cộng đồng Pickleball</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -797,6 +798,33 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
   body.pz-guest-mode #guestHomeCard .pz-guest-action-copy small { font-size:9px; }
 }
 </style>
+
+<style id="pz-mobile-safe-area-brand-fix">
+  /* Respect device cutouts / status bar / home indicator without double-padding the app shell. */
+  #pzLoadingBar { padding-top: calc(4px + env(safe-area-inset-top, 0px)); }
+  #toastContainer { top: calc(1rem + env(safe-area-inset-top, 0px)) !important; }
+  #loginGate {
+    min-height: 100dvh;
+    padding-top: max(16px, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)) !important;
+  }
+  @media (max-width: 1023px) {
+    #mainApp { min-height: 100dvh; }
+    #sidebar > div:first-child { padding-top: calc(1rem + env(safe-area-inset-top, 0px)) !important; }
+    #sidebar > nav { padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px)) !important; }
+  }
+  @media (max-width: 767px) {
+    body.pz-guest-mode .pz-guest-topbar {
+      padding-top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+    }
+    #pzl.pzl-chat-floating-shell > main {
+      max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 100px) !important;
+    }
+    #pzl.pzl-chat-floating-shell.chat-mobile-mode .pzl-chat-header {
+      padding-top: calc(8px + env(safe-area-inset-top, 0px)) !important;
+    }
+  }
+</style>
 </head>
 <body class="min-h-screen flex flex-col">
     <div id="pzPoweredByMark" aria-hidden="true" class="fixed top-3 right-4 z-[60] pointer-events-none select-none flex items-center gap-1.5 text-[9px] sm:text-[10px] tracking-[0.12em] text-slate-500/70"><span class="font-medium">POWERED BY</span><span class="font-semibold tracking-[0.16em] text-slate-500/90">THÙY DƯƠNG</span></div>
@@ -811,14 +839,14 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
     <div id="loginGate" class="fixed inset-0 z-50 bg-[#142238] flex flex-col items-center justify-center p-4 overflow-y-auto">
         <div class="w-full max-w-4xl my-auto">
             <div class="text-center mb-8">
-                <div class="inline-flex items-center justify-center gap-3 mb-3" aria-label="PeakZone">
-                    <svg class="w-16 h-12 shrink-0" viewBox="0 0 74 50" role="img" aria-label="Biểu tượng núi PeakZone">
+                <div class="inline-flex items-center justify-center gap-3 mb-3" aria-label="Sân Pickleball Vân Trì">
+                    <svg class="w-16 h-12 shrink-0" viewBox="0 0 74 50" role="img" aria-label="Biểu tượng Sân Pickleball Vân Trì">
                         <defs><linearGradient id="peakZoneLoginLogo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cc8ff"/><stop offset="1" stop-color="#2f6fe4"/></linearGradient></defs>
                         <path d="M0 44 L26 6 L38 24 L47 12 L74 44 Z" fill="url(#peakZoneLoginLogo)"/>
                         <path d="M26 6 L33 16 L26 14 L19 17 Z" fill="#eaf4ff" opacity=".95"/>
                         <path d="M47 12 L53 21 L47 19 L42 22 Z" fill="#eaf4ff" opacity=".9"/>
                     </svg>
-                    <span class="font-display font-extrabold text-3xl sm:text-4xl tracking-tight text-[#8fb6ff]">PeakZone</span>
+                    <span class="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-[#8fb6ff]">Sân Pickleball Vân Trì</span>
                 </div>
                 <h1 class="font-display font-extrabold text-2xl sm:text-3xl text-white">
                     Pickleball <span class="text-[#2dd4bf]">Vân Trì</span>
@@ -908,15 +936,15 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
 
         <aside id="sidebar" class="pz-sidebar fixed lg:static inset-y-0 left-0 z-40 w-64 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
             <div class="p-4 border-b border-[#40516a] flex items-center justify-between">
-                <div class="flex items-center gap-2.5 min-w-0" aria-label="PeakZone · Pickleball Vân Trì">
-                    <svg class="w-10 h-8 shrink-0" viewBox="0 0 74 50" role="img" aria-label="Biểu tượng núi PeakZone">
+                <div class="flex items-center gap-2.5 min-w-0" aria-label="Sân Pickleball Vân Trì">
+                    <svg class="w-10 h-8 shrink-0" viewBox="0 0 74 50" role="img" aria-label="Biểu tượng Sân Pickleball Vân Trì">
                         <defs><linearGradient id="peakZoneSidebarLogo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cc8ff"/><stop offset="1" stop-color="#2f6fe4"/></linearGradient></defs>
                         <path d="M0 44 L26 6 L38 24 L47 12 L74 44 Z" fill="url(#peakZoneSidebarLogo)"/>
                         <path d="M26 6 L33 16 L26 14 L19 17 Z" fill="#eaf4ff" opacity=".95"/>
                         <path d="M47 12 L53 21 L47 19 L42 22 Z" fill="#eaf4ff" opacity=".9"/>
                     </svg>
                     <div class="min-w-0">
-                        <div class="font-display font-extrabold text-base text-[#8fb6ff] leading-tight">PeakZone</div>
+                        <div class="font-display font-extrabold text-[12px] sm:text-sm text-[#8fb6ff] leading-tight">Sân Pickleball Vân Trì</div>
                         <div class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase truncate">Pickleball Vân Trì · Xé Vé &amp; Giao Lưu</div>
                     </div>
                 </div>
@@ -4598,7 +4626,7 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
                 const b = billOf(p);
                 return [p.name, p.phone, getRoom(p.roomId)?.code || '', p.playedCount, p.won, p.redeemed, owedBottles(p), p.lost, b.debtQty, b.ticket, b.waterDue, b.paid, b.due];
             });
-            downloadCsv([head, ...rows], 'peakzone_' + new Date().toISOString().slice(0, 10) + '.csv');
+            downloadCsv([head, ...rows], 'san-pickleball-van-tri_' + new Date().toISOString().slice(0, 10) + '.csv');
         }
 
         function renderAudit() { auditLogList.innerHTML = state.auditLogs.map(a => `<div class="p-2 rounded bg-[#142238] border border-[#40516a] flex justify-between"><span>${esc(a.action)}</span><span class="text-slate-500">${esc(a.time)}</span></div>`).join(''); }
@@ -4738,7 +4766,7 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
             const p = getCheckinPlayer();
             if (!p) return;
             const r = getRoom(p.roomId) || (guestMode ? (state.rooms || []).find(x => x.id === gs.roomId || x.code === gs.roomCode) : null);
-            const t = guestMode ? (typeof getFunTitleForPlayer === 'function' ? getFunTitleForPlayer(p) : 'THÀNH VIÊN PEAKZONE') : getFunTitleForPlayer(p);
+            const t = guestMode ? (typeof getFunTitleForPlayer === 'function' ? getFunTitleForPlayer(p) : 'THÀNH VIÊN SÂN PICKLEBALL VÂN TRÌ') : getFunTitleForPlayer(p);
             const dupr = typeof effectiveDupr === 'function' ? effectiveDupr(p, 'doubles') : Number(p.dupr || 0);
             const venue = (state.settings && state.settings.venueName) || 'Sân Pickleball';
             document.getElementById('ciPreviewVenue').textContent = venue;
@@ -4830,7 +4858,7 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
             drawCheckinBottle(ctx, 965, 525, '#22d3ee');
             const caption = (document.getElementById('ciCaption')?.value || '').trim();
             if (caption) { ctx.fillStyle = '#f9a8d4'; ctx.font = 'italic bold 30px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(caption.slice(0, 90), 540, 760, 900); ctx.textAlign = 'left'; }
-            const a = document.createElement('a'); a.download = 'peakzone-checkin.png'; a.href = c.toDataURL('image/png'); a.click();
+            const a = document.createElement('a'); a.download = 'san-pickleball-van-tri-checkin.png'; a.href = c.toDataURL('image/png'); a.click();
         }
 
         // =====================================================================
@@ -5049,7 +5077,7 @@ body.pz-guest-mode #guestHomeCard .pz-guest-action-exit .pz-guest-action-copy b 
             const payload = JSON.stringify({ exportedAt: new Date().toISOString(), version: PZ_VERSION, state }, null, 2);
             const a = document.createElement('a');
             a.href = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
-            a.download = `peakzone_backup_${dayKeyOf(Date.now())}.json`;
+            a.download = `san-pickleball-van-tri_backup_${dayKeyOf(Date.now())}.json`;
             document.body.appendChild(a); a.click(); a.remove();
             toast('Đã tải xuống file sao lưu JSON!', 'success');
         }
@@ -9392,7 +9420,7 @@ sanitizeUrlSecrets();
     ctx.font = 'bold 28px sans-serif';
     ctx.fillText(`Pickleball Vân Trì • ${new Date().toLocaleDateString('vi-VN')}`, 96, 980);
 
-    const fileName = `peakzone-checkin-${Date.now()}.png`;
+    const fileName = `san-pickleball-van-tri-checkin-${Date.now()}.png`;
 
     // Xuất ảnh thành Blob để lưu tốt trên điện thoại
     c.toBlob(async function (blob) {
@@ -10680,7 +10708,7 @@ button[class*="bg-lime-"], button[class*="bg-emerald-"], a[class*="bg-lime-"], a
 
       canvas.toBlob(async blob => {
         if (!blob) { if (typeof toast === 'function') toast('Không thể tạo ảnh check-in!', 'error'); return; }
-        const file = new File([blob], `peakzone-checkin-${Date.now()}.png`, { type: 'image/png' });
+        const file = new File([blob], `san-pickleball-van-tri-checkin-${Date.now()}.png`, { type: 'image/png' });
         if (navigator.canShare?.({ files: [file] })) {
           try { await navigator.share({ files: [file], title: 'Check-in Pickleball Vân Trì' }); if (typeof toast === 'function') toast('Đã mở menu lưu / chia sẻ ảnh check-in!', 'success'); return; }
           catch (err) { if (err?.name === 'AbortError') return; }
@@ -11567,7 +11595,7 @@ const st=document.createElement('style');st.textContent=`[onclick*="submitGuestR
 <g transform="translate(${PAD},${PAD})">
   <rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="38" fill="url(#gBg)" stroke="#3f6fe0" stroke-width="2.5"/>
   ${I.logo(30, 22, 0.78)}
-  <text x="96" y="56" font-size="27" font-weight="700" fill="#8fb6ff">PeakZone</text>
+  <text x="96" y="56" font-size="21" font-weight="700" fill="#8fb6ff">Sân Pickleball Vân Trì</text>
   <rect x="666" y="19" width="152" height="42" rx="21" fill="#0d4a35" stroke="#22c55e" stroke-width="1.8"/>
   ${I.check(694, 40, 1)}
   <text x="714" y="47" font-size="21" font-weight="700" fill="#ffffff">Hoàn tất</text>
@@ -11699,7 +11727,7 @@ const st=document.createElement('style');st.textContent=`[onclick*="submitGuestR
         const c = document.createElement('canvas'); c.width = card.w * 1.5; c.height = card.h * 1.5;
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         const blob = await new Promise(r => c.toBlob(r, 'image/png'));
-        const file = new File([blob], `peakzone-ket-qua-${Date.now()}.png`, { type: 'image/png' });
+        const file = new File([blob], `san-pickleball-van-tri-ket-qua-${Date.now()}.png`, { type: 'image/png' });
         if (navigator.canShare?.({ files: [file] })) {
           try { await navigator.share({ files: [file] }); return; } catch (err) { if (err.name === 'AbortError') return; }
         }
@@ -11953,9 +11981,9 @@ document.addEventListener('DOMContentLoaded',syncBellVisibility);
 <style>body.pz-guest-mode :is([onclick^="openAddPlayerModal"],[onclick="openManualMatchModal()"],[onclick="autoPairMatch()"]){display:none!important}</style>
 <script src="/assets/js/21-peakzone-games.js"></script>
 <script src="/assets/js/21-peakzone-game.js"></script>
-    <script src="/assets/js/22-peakzone-lobby.js?v=20261224-chat-fab-quiet-05"></script>
+    <script src="/assets/js/22-peakzone-lobby.js?v=20261224-chat-visible-safe-area-brand-01"></script>
     <script src="/assets/js/23-peakzone-public-boardrooms.js?v=20261224-piece-clarity-01"></script>
-<script src="/assets/js/17-push-notifications.js"></script>
+<script src="/assets/js/17-push-notifications.js?v=20261224-brand-safe-01"></script>
 <script>
 /* Khách trong phòng được điều phối trận của chính phòng đó */
 (function(){
