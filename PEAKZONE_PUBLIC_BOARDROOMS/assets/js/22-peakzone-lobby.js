@@ -752,6 +752,9 @@
   // used to be lost when renderChat rebuilt the message list.
   let openChatMoreMessage = '';
   const CHAT_STICKERS = ['🥰','😍','😂','🤣','😭','🙏','❤️','💖','🎾','🏓','🍵','👏','🔥','🎉','💪','😎','🐼','🐶'];
+  // Sticker ảnh PEAKZONE: marker được lưu trong tin nhắn; ảnh tĩnh được phục vụ từ assets/stickers.
+  const CHAT_IMAGE_STICKERS = [{"id":"pickleball-men-01","label":"Pickleball nam 1","category":"pickleball-men","file":"/assets/stickers/pickleball-men-01.webp"},{"id":"pickleball-men-02","label":"Pickleball nam 2","category":"pickleball-men","file":"/assets/stickers/pickleball-men-02.webp"},{"id":"pickleball-men-03","label":"Pickleball nam 3","category":"pickleball-men","file":"/assets/stickers/pickleball-men-03.webp"},{"id":"pickleball-men-04","label":"Pickleball nam 4","category":"pickleball-men","file":"/assets/stickers/pickleball-men-04.webp"},{"id":"pickleball-men-05","label":"Pickleball nam 5","category":"pickleball-men","file":"/assets/stickers/pickleball-men-05.webp"},{"id":"pickleball-men-06","label":"Pickleball nam 6","category":"pickleball-men","file":"/assets/stickers/pickleball-men-06.webp"},{"id":"pickleball-men-07","label":"Pickleball nam 7","category":"pickleball-men","file":"/assets/stickers/pickleball-men-07.webp"},{"id":"pickleball-men-08","label":"Pickleball nam 8","category":"pickleball-men","file":"/assets/stickers/pickleball-men-08.webp"},{"id":"pickleball-men-09","label":"Pickleball nam 9","category":"pickleball-men","file":"/assets/stickers/pickleball-men-09.webp"},{"id":"pickleball-men-10","label":"Pickleball nam 10","category":"pickleball-men","file":"/assets/stickers/pickleball-men-10.webp"},{"id":"tea-life-01","label":"Trà đá & đời thường 1","category":"tea-life","file":"/assets/stickers/tea-life-01.webp"},{"id":"tea-life-02","label":"Trà đá & đời thường 2","category":"tea-life","file":"/assets/stickers/tea-life-02.webp"},{"id":"tea-life-03","label":"Trà đá & đời thường 3","category":"tea-life","file":"/assets/stickers/tea-life-03.webp"},{"id":"tea-life-04","label":"Trà đá & đời thường 4","category":"tea-life","file":"/assets/stickers/tea-life-04.webp"},{"id":"tea-life-05","label":"Trà đá & đời thường 5","category":"tea-life","file":"/assets/stickers/tea-life-05.webp"},{"id":"tea-life-06","label":"Trà đá & đời thường 6","category":"tea-life","file":"/assets/stickers/tea-life-06.webp"},{"id":"tea-life-07","label":"Trà đá & đời thường 7","category":"tea-life","file":"/assets/stickers/tea-life-07.webp"},{"id":"tea-life-08","label":"Trà đá & đời thường 8","category":"tea-life","file":"/assets/stickers/tea-life-08.webp"},{"id":"tea-life-09","label":"Trà đá & đời thường 9","category":"tea-life","file":"/assets/stickers/tea-life-09.webp"},{"id":"tea-life-10","label":"Trà đá & đời thường 10","category":"tea-life","file":"/assets/stickers/tea-life-10.webp"},{"id":"tea-life-11","label":"Trà đá & đời thường 11","category":"tea-life","file":"/assets/stickers/tea-life-11.webp"},{"id":"tea-life-12","label":"Trà đá & đời thường 12","category":"tea-life","file":"/assets/stickers/tea-life-12.webp"},{"id":"cute-animals-01","label":"Thú cưng đáng yêu 1","category":"cute-animals","file":"/assets/stickers/cute-animals-01.webp"},{"id":"cute-animals-02","label":"Thú cưng đáng yêu 2","category":"cute-animals","file":"/assets/stickers/cute-animals-02.webp"},{"id":"cute-animals-03","label":"Thú cưng đáng yêu 3","category":"cute-animals","file":"/assets/stickers/cute-animals-03.webp"},{"id":"cute-animals-04","label":"Thú cưng đáng yêu 4","category":"cute-animals","file":"/assets/stickers/cute-animals-04.webp"},{"id":"cute-animals-05","label":"Thú cưng đáng yêu 5","category":"cute-animals","file":"/assets/stickers/cute-animals-05.webp"},{"id":"cute-animals-06","label":"Thú cưng đáng yêu 6","category":"cute-animals","file":"/assets/stickers/cute-animals-06.webp"},{"id":"cute-animals-07","label":"Thú cưng đáng yêu 7","category":"cute-animals","file":"/assets/stickers/cute-animals-07.webp"},{"id":"cute-animals-08","label":"Thú cưng đáng yêu 8","category":"cute-animals","file":"/assets/stickers/cute-animals-08.webp"},{"id":"cute-animals-09","label":"Thú cưng đáng yêu 9","category":"cute-animals","file":"/assets/stickers/cute-animals-09.webp"},{"id":"cute-animals-10","label":"Thú cưng đáng yêu 10","category":"cute-animals","file":"/assets/stickers/cute-animals-10.webp"},{"id":"cute-animals-11","label":"Thú cưng đáng yêu 11","category":"cute-animals","file":"/assets/stickers/cute-animals-11.webp"},{"id":"cute-animals-12","label":"Thú cưng đáng yêu 12","category":"cute-animals","file":"/assets/stickers/cute-animals-12.webp"},{"id":"cute-animals-13","label":"Thú cưng đáng yêu 13","category":"cute-animals","file":"/assets/stickers/cute-animals-13.webp"},{"id":"cute-animals-14","label":"Thú cưng đáng yêu 14","category":"cute-animals","file":"/assets/stickers/cute-animals-14.webp"},{"id":"cute-animals-15","label":"Thú cưng đáng yêu 15","category":"cute-animals","file":"/assets/stickers/cute-animals-15.webp"},{"id":"cute-animals-16","label":"Thú cưng đáng yêu 16","category":"cute-animals","file":"/assets/stickers/cute-animals-16.webp"},{"id":"cute-animals-17","label":"Thú cưng đáng yêu 17","category":"cute-animals","file":"/assets/stickers/cute-animals-17.webp"},{"id":"cute-animals-18","label":"Thú cưng đáng yêu 18","category":"cute-animals","file":"/assets/stickers/cute-animals-18.webp"},{"id":"pickleball-fun-01","label":"Pickleball vui nhộn 1","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-01.webp"},{"id":"pickleball-fun-02","label":"Pickleball vui nhộn 2","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-02.webp"},{"id":"pickleball-fun-03","label":"Pickleball vui nhộn 3","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-03.webp"},{"id":"pickleball-fun-04","label":"Pickleball vui nhộn 4","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-04.webp"},{"id":"pickleball-fun-05","label":"Pickleball vui nhộn 5","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-05.webp"},{"id":"pickleball-fun-06","label":"Pickleball vui nhộn 6","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-06.webp"},{"id":"pickleball-fun-07","label":"Pickleball vui nhộn 7","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-07.webp"},{"id":"pickleball-fun-08","label":"Pickleball vui nhộn 8","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-08.webp"},{"id":"pickleball-fun-09","label":"Pickleball vui nhộn 9","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-09.webp"},{"id":"pickleball-fun-10","label":"Pickleball vui nhộn 10","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-10.webp"},{"id":"pickleball-women-01","label":"Pickleball nữ 1","category":"pickleball-women","file":"/assets/stickers/pickleball-women-01.webp"},{"id":"pickleball-women-02","label":"Pickleball nữ 2","category":"pickleball-women","file":"/assets/stickers/pickleball-women-02.webp"},{"id":"pickleball-women-03","label":"Pickleball nữ 3","category":"pickleball-women","file":"/assets/stickers/pickleball-women-03.webp"},{"id":"pickleball-women-04","label":"Pickleball nữ 4","category":"pickleball-women","file":"/assets/stickers/pickleball-women-04.webp"},{"id":"pickleball-women-05","label":"Pickleball nữ 5","category":"pickleball-women","file":"/assets/stickers/pickleball-women-05.webp"},{"id":"pickleball-women-06","label":"Pickleball nữ 6","category":"pickleball-women","file":"/assets/stickers/pickleball-women-06.webp"},{"id":"pickleball-women-07","label":"Pickleball nữ 7","category":"pickleball-women","file":"/assets/stickers/pickleball-women-07.webp"},{"id":"pickleball-women-08","label":"Pickleball nữ 8","category":"pickleball-women","file":"/assets/stickers/pickleball-women-08.webp"},{"id":"pickleball-women-09","label":"Pickleball nữ 9","category":"pickleball-women","file":"/assets/stickers/pickleball-women-09.webp"},{"id":"pickleball-women-10","label":"Pickleball nữ 10","category":"pickleball-women","file":"/assets/stickers/pickleball-women-10.webp"}];
+  const CHAT_IMAGE_STICKER_MAP = new Map(CHAT_IMAGE_STICKERS.map(item => [item.id, item]));
   function chatLocalKey(kind) { return `pz_chat_${kind}_v1_${me?.court || ''}_${me?.room || ''}_${me?.id || 'guest'}`; }
   function readChatLocal(kind, fallback) {
     try { const value = JSON.parse(localStorage.getItem(chatLocalKey(kind)) || 'null'); return value ?? fallback; }
@@ -829,6 +832,7 @@
     if (m.imageData) return '📷 Hình ảnh';
     if (m.audioUrl || m.audio || m.voice) return '🎙 Tin nhắn thoại';
     const sticker = /^\[\[PZ_STICKER:([^\]]+)\]\]$/.exec(String(m.text || ''));
+    if (sticker && CHAT_IMAGE_STICKER_MAP.has(sticker[1])) return `🧩 ${CHAT_IMAGE_STICKER_MAP.get(sticker[1]).label}`;
     if (sticker && CHAT_STICKERS.includes(sticker[1])) return `${sticker[1]} Nhãn dán`;
     return String(m.text || 'Tin nhắn').replace(/\s+/g,' ').slice(0,54);
   }
@@ -977,8 +981,11 @@
       const mine = m.from === me.id, ownClass = mine ? ' mine' : '';
       const sticker = /^\[\[PZ_STICKER:([^\]]+)\]\]$/.exec(String(m.text || ''));
       const stickerEmoji = sticker && CHAT_STICKERS.includes(sticker[1]) ? sticker[1] : '';
+      const stickerImage = sticker ? CHAT_IMAGE_STICKER_MAP.get(sticker[1]) : null;
+      const isStickerMessage = !!(stickerEmoji || stickerImage);
       const body = m.recalled ? '<div class="pzl-chat-recalled">↶ Tin nhắn đã thu hồi</div>'
-        : (stickerEmoji ? `<div class="pzl-chat-sticker" aria-label="Nhãn dán">${h(stickerEmoji)}</div>`
+        : (stickerImage ? `<div class="pzl-chat-sticker-image"><img src="${h(stickerImage.file)}" alt="${h(stickerImage.label)}" title="${h(stickerImage.label)}" loading="lazy" decoding="async"></div>`
+        : stickerEmoji ? `<div class="pzl-chat-sticker" aria-label="Nhãn dán">${h(stickerEmoji)}</div>`
         : m.imageData ? `<img class="pzl-chat-image" src="${h(m.imageData)}" alt="Ảnh được gửi trong chat" loading="lazy">`
         : m.audioUrl ? `<audio controls preload="metadata" src="${m.audioUrl}"></audio>`
         : m.audio ? `<audio controls preload="none" src="${h(m.audio)}"></audio>`
@@ -987,7 +994,7 @@
       const reactions = (m.reactions||[]).reduce((acc,x)=>{acc[x.emoji]=(acc[x.emoji]||0)+1;return acc;},{});
       const reactionHtml = Object.entries(reactions).map(([emoji,count])=>`<span class="pzl-reaction-chip">${h(emoji)} ${count}</span>`).join('');
       const canRecall = mine && !!m.messageId && !m.recalled;
-      const canEdit = mine && !m.recalled && !m.imageData && !m.audio && !m.audioUrl && !!String(m.text || '').trim() && !stickerEmoji;
+      const canEdit = mine && !m.recalled && !m.imageData && !m.audio && !m.audioUrl && !!String(m.text || '').trim() && !isStickerMessage;
       const favorite = favoriteChatMessages().has(String(m.messageId));
       const readKey = `${m.directTo}|${me.id}`;
       const read = mine && m.directTo && Number(chatReadMarkers.get(readKey)||0)>=Number(m.eventId) ? '<span class="pzl-chat-read">Đã xem</span>' : '';
@@ -1030,6 +1037,7 @@
   async function editChatMessage(messageId) {
     const msg = chats.find(x => x.messageId === messageId);
     if (!msg || msg.from !== me?.id || msg.recalled || !msg.text || msg.imageData || msg.audio) return;
+    if (/^\[\[PZ_STICKER:([^\]]+)\]\]$/.test(String(msg.text || ''))) return;
     const next = prompt('Chỉnh sửa nội dung tin nhắn:', msg.text);
     if (next === null) return;
     if (!next.trim() || next.length > 500) return toast('Tin nhắn phải có từ 1 đến 500 ký tự.', 'warning');
@@ -1050,7 +1058,8 @@
   async function copyChatMessage(messageId) {
     const msg = chats.find(x => x.messageId === messageId); if (!msg) return;
     const sticker = /^\[\[PZ_STICKER:([^\]]+)\]\]$/.exec(String(msg.text || ''));
-    const text = (sticker && CHAT_STICKERS.includes(sticker[1]) ? sticker[1] : msg.text) || (msg.imageData ? '[Hình ảnh]' : (msg.audio || msg.audioUrl ? '[Tin nhắn thoại]' : ''));
+    const stickerImage = sticker ? CHAT_IMAGE_STICKER_MAP.get(sticker[1]) : null;
+    const text = (stickerImage ? `Nhãn dán: ${stickerImage.label}` : (sticker && CHAT_STICKERS.includes(sticker[1]) ? sticker[1] : msg.text)) || (msg.imageData ? '[Hình ảnh]' : (msg.audio || msg.audioUrl ? '[Tin nhắn thoại]' : ''));
     try { await navigator.clipboard.writeText(text); toast('Đã sao chép nội dung.', 'success'); }
     catch (_) { prompt('Sao chép nội dung tin nhắn:', text); }
   }
@@ -1062,7 +1071,9 @@
     if (!entered) return;
     const target = entered.trim() === 'Trà đá Vân Trì' ? 'group' : (cache[me.room] || []).find(x => x.id !== me.id && String(x.name || '').trim() === entered.trim())?.id;
     if (!target) return toast('Không tìm thấy cuộc trò chuyện đích.', 'warning');
-    const text = `↗ Đã chuyển tiếp: ${String(msg.text || '').slice(0,430)}`;
+    const sticker = /^\[\[PZ_STICKER:([^\]]+)\]\]$/.exec(String(msg.text || ''));
+    const isKnownSticker = !!(sticker && (CHAT_STICKERS.includes(sticker[1]) || CHAT_IMAGE_STICKER_MAP.has(sticker[1])));
+    const text = isKnownSticker ? msg.text : `↗ Đã chuyển tiếp: ${String(msg.text || '').slice(0,430)}`;
     try { const ok=await sendChatPayload({ text }, target, null); if(ok) toast('Đã chuyển tiếp tin nhắn.', 'success'); else toast('Chưa chuyển tiếp được tin nhắn.','error'); }
     catch (e) { toast(e?.message || 'Không chuyển tiếp được.', 'error'); }
   }
@@ -1078,12 +1089,34 @@
     if (activeChatPeer === peerId) { activeChatPeer = 'group'; replyDraft = null; }
     renderChat(); toast('Đã xóa cuộc trò chuyện khỏi danh sách trên thiết bị này.', 'success');
   }
-  function sendChatSticker(emoji) {
-    if (!CHAT_STICKERS.includes(emoji)) return;
+  function sendChatSticker(stickerId) {
+    const id = String(stickerId || '');
+    if (!CHAT_STICKERS.includes(id) && !CHAT_IMAGE_STICKER_MAP.has(id)) return;
     $('pzlStickerPicker').hidden = true;
-    sendChatPayload({ text: `[[PZ_STICKER:${emoji}]]` }, activeChatPeer, null)
+    sendChatPayload({ text: `[[PZ_STICKER:${id}]]` }, activeChatPeer, null)
       .then(ok => { if (ok) toast('Đã gửi nhãn dán.', 'success'); })
       .catch(e => toast(e?.message || 'Không gửi được nhãn dán.', 'error'));
+  }
+  function selectChatStickerCategory(category) {
+    const picker = $('pzlStickerPicker');
+    if (!picker) return;
+    picker.querySelectorAll('[data-chat-sticker-category]').forEach(button => {
+      const active = button.dataset.chatStickerCategory === category;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    const imageGrid = $('pzlStickerImageGrid');
+    const emojiGrid = $('pzlStickerEmojiGrid');
+    const showEmoji = category === 'emoji';
+    if (imageGrid) imageGrid.hidden = showEmoji;
+    if (emojiGrid) emojiGrid.hidden = !showEmoji;
+    picker.querySelectorAll('.pzl-sticker-item').forEach(button => {
+      const itemCategory = button.dataset.stickerCategory || '';
+      const visible = category === 'all'
+        || (category === 'pickleball' && itemCategory.startsWith('pickleball-'))
+        || itemCategory === category;
+      button.hidden = !visible;
+    });
   }
   function insertChatEmoji(emoji) {
     const input = $('pzlText'); if (!input) return;
@@ -1972,6 +2005,8 @@
 #pzl .pzl-chat-edited,#pzl .pzl-chat-pinned,#pzl .pzl-chat-favorite{display:inline-block;margin:3px 5px 0 0;color:#71869a;font-size:9px;font-weight:800}
 #pzl .pzl-chat-pinned{color:#0b78b8}#pzl .pzl-chat-favorite{color:#b7791f}
 #pzl .pzl-chat-sticker{font-size:48px;line-height:1.1;padding:5px 8px;filter:drop-shadow(0 3px 3px #0002);animation:pzlStickerPop .18s ease-out}
+#pzl .pzl-chat-sticker-image{display:block;padding:3px 2px;max-width:100%}
+#pzl .pzl-chat-sticker-image img{display:block;width:auto;height:auto;max-width:min(190px,48vw);max-height:190px;object-fit:contain;filter:drop-shadow(0 4px 7px #19314b26);cursor:zoom-in}
 @keyframes pzlStickerPop{from{transform:scale(.65);opacity:.4}to{transform:scale(1);opacity:1}}
 #pzl .pzl-reaction-menu{display:flex;gap:3px;margin:2px 4px;padding:4px;background:#fff;border:1px solid #dce6ef;border-radius:20px;width:max-content;box-shadow:0 3px 12px #173b5a18}
 #pzl .pzl-reaction-menu[hidden]{display:none!important}
@@ -1987,9 +2022,18 @@
 #pzl .pzl-emoji-picker{display:flex;flex-wrap:wrap;gap:4px;padding:7px 10px;background:#fff;border-top:1px solid #e1e9ef}
 #pzl .pzl-emoji-picker[hidden]{display:none!important}
 #pzl .pzl-emoji-picker button{min-height:34px!important;width:36px;padding:2px!important;background:#f0f6fb!important;color:#24394e!important;font-size:19px!important}
-#pzl .pzl-sticker-picker{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;padding:9px 10px;background:#fff;border-top:1px solid #e1e9ef}
+#pzl .pzl-sticker-picker{display:flex;flex-direction:column;gap:8px;padding:8px 10px;background:#fff;border-top:1px solid #e1e9ef;max-height:min(38dvh,340px);min-height:0;overflow:hidden}
 #pzl .pzl-sticker-picker[hidden]{display:none!important}
-#pzl .pzl-sticker-picker button{min-height:48px!important;background:#f4f8fc!important;color:#1f3850!important;border:1px solid #e1e9ef!important;border-radius:12px!important;font-size:27px!important}
+#pzl .pzl-sticker-tabs{display:flex;flex:0 0 auto;gap:6px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:1px 1px 5px}
+#pzl .pzl-sticker-tabs button{white-space:nowrap;min-height:32px!important;padding:5px 10px!important;border:1px solid #dce6ef!important;border-radius:18px!important;background:#f4f8fc!important;color:#52697d!important;font-size:10px!important;font-weight:850}
+#pzl .pzl-sticker-tabs button.active{background:#e4f3ff!important;border-color:#78b8e8!important;color:#12639d!important}
+#pzl .pzl-sticker-image-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;align-content:start;padding:0 2px 4px}
+#pzl .pzl-sticker-image-grid[hidden],#pzl .pzl-sticker-emoji-grid[hidden]{display:none!important}
+#pzl .pzl-sticker-item{aspect-ratio:1;min-width:0;min-height:54px!important;padding:2px!important;display:grid;place-items:center;background:#f7f9fc!important;border:1px solid #e4ebf2!important;border-radius:12px!important;overflow:hidden}
+#pzl .pzl-sticker-item[hidden]{display:none!important}
+#pzl .pzl-sticker-item img{width:100%;height:100%;object-fit:contain;pointer-events:none}
+#pzl .pzl-sticker-emoji-grid{display:flex;flex-wrap:wrap;gap:5px;min-height:0;overflow:auto;padding:2px}
+#pzl .pzl-sticker-emoji-grid button{width:42px;min-height:42px!important;padding:3px!important;background:#f4f8fc!important;color:#1f3850!important;border:1px solid #e1e9ef!important;border-radius:12px!important;font-size:25px!important}
 #pzl #pzlForm{min-height:60px;gap:7px;padding:9px 10px calc(9px + env(safe-area-inset-bottom,0px))}
 #pzl .pzl-chat-tool,#pzl .pzl-chat-send{width:38px;min-width:38px;height:38px;min-height:38px;font-size:18px!important}
 @media(max-width:700px){
@@ -2059,7 +2103,7 @@
  #pzl.chat-mobile-mode #pzlForm input#pzlText{flex:1 1 auto;width:0;min-width:0;height:42px;min-height:42px;margin:0;padding:9px 12px!important;font-size:14px!important;border-radius:22px!important}
  #pzl.chat-mobile-mode .pzl-chat-tool,
  #pzl.chat-mobile-mode .pzl-chat-send{width:38px;min-width:38px;height:40px;min-height:40px;flex:0 0 38px;font-size:18px!important}
- #pzl.chat-mobile-mode .pzl-sticker-picker{grid-template-columns:repeat(5,minmax(0,1fr));max-height:30dvh;overflow:auto;padding-bottom:calc(9px + env(safe-area-inset-bottom,0px))}
+ #pzl.chat-mobile-mode .pzl-sticker-picker{max-height:34dvh;padding-bottom:calc(7px + env(safe-area-inset-bottom,0px))} #pzl.chat-mobile-mode .pzl-sticker-image-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px} #pzl.chat-mobile-mode .pzl-sticker-item{min-height:58px!important}
  #pzl.chat-mobile-mode .pzl-emoji-picker{max-height:24dvh;overflow:auto;padding-bottom:calc(7px + env(safe-area-inset-bottom,0px))}
  #pzl.chat-mobile-mode #pzlChatImageLightbox{padding:12px}
 }
@@ -2076,11 +2120,21 @@
 <button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
-</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>${CHAT_STICKERS.map(e=>`<button type="button" data-chat-sticker="${e}" aria-label="Gửi nhãn dán ${e}">${e}</button>`).join('')}</div><form id="pzlForm"><button id="pzlStickerToggle" class="pzl-chat-tool" type="button" data-chat-sticker-toggle aria-label="Nhãn dán" title="Nhãn dán">🧩</button><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼️</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại" title="Tin nhắn thoại">🎙</button><button id="pzlEmojiToggle" class="pzl-chat-tool" type="button" data-chat-emoji-toggle aria-label="Biểu tượng cảm xúc" title="Biểu tượng cảm xúc">😊</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn">➤</button></form></div></div></section>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
+  <div class="pzl-sticker-tabs" role="tablist" aria-label="Danh mục nhãn dán">
+    <button type="button" class="active" data-chat-sticker-category="all" aria-pressed="true">✨ Tất cả</button>
+    <button type="button" data-chat-sticker-category="pickleball" aria-pressed="false">🏓 Pickleball</button>
+    <button type="button" data-chat-sticker-category="tea-life" aria-pressed="false">🍵 Trà đá</button>
+    <button type="button" data-chat-sticker-category="cute-animals" aria-pressed="false">🐾 Thú cưng</button>
+    <button type="button" data-chat-sticker-category="emoji" aria-pressed="false">😊 Emoji</button>
+  </div>
+  <div id="pzlStickerImageGrid" class="pzl-sticker-image-grid">${CHAT_IMAGE_STICKERS.map(s=>`<button type="button" class="pzl-sticker-item" data-chat-sticker="${s.id}" data-sticker-category="${s.category}" aria-label="Gửi ${s.label}" title="${s.label}"><img src="${s.file}" alt="${s.label}" loading="lazy" decoding="async"></button>`).join('')}</div>
+  <div id="pzlStickerEmojiGrid" class="pzl-sticker-emoji-grid" hidden>${CHAT_STICKERS.map(e=>`<button type="button" data-chat-sticker="${e}" aria-label="Gửi nhãn dán ${e}">${e}</button>`).join('')}</div>
+</div><form id="pzlForm"><button id="pzlStickerToggle" class="pzl-chat-tool" type="button" data-chat-sticker-toggle aria-label="Nhãn dán" title="Nhãn dán">🧩</button><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼️</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại" title="Tin nhắn thoại">🎙</button><button id="pzlEmojiToggle" class="pzl-chat-tool" type="button" data-chat-emoji-toggle aria-label="Biểu tượng cảm xúc" title="Biểu tượng cảm xúc">😊</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn">➤</button></form></div></div></section>
 <section id="pzlPane-call" hidden><div class="pzl-meet-head"><div><b>📹 Trà đá Vân Trì · Phòng họp</b><small id="pzlMeetStatus">Chưa tham gia cuộc gọi</small></div><span class="pzl-meet-count" id="pzlMeetCount">0 người trong cuộc gọi</span></div><div class="pzl-meet-stage"><div id="pzlMeetEmpty" class="pzl-meet-empty"><span class="symbol">🎥</span><b>Cuộc gọi video và micro</b><small>Tham gia bằng micro hoặc camera. Thành viên và chủ sân cùng sử dụng một giao diện.</small></div><div id="pzlVideos"></div></div><div id="pzlMeetPrejoin" class="pzl-meet-prejoin"><b>Sẵn sàng tham gia?</b><p>Chọn cách vào phòng họp. Bạn có thể bật hoặc tắt micro và camera trong cuộc gọi.</p><div class="pzl-meet-join-actions"><button type="button" class="pzl-meet-join secondary" data-call="mic">🎙 Tham gia bằng mic</button><button type="button" class="pzl-meet-join" data-call="video">📹 Tham gia bằng video</button></div></div><div id="pzlCallBar"></div></section></main>`;
     document.body.appendChild(el);
     el.addEventListener('click', ev => {
-      const image = ev.target.closest('#pzlLog .pzl-chat-image');
+      const image = ev.target.closest('#pzlLog .pzl-chat-image, #pzlLog .pzl-chat-sticker-image img');
       if (!image || !me) return;
       ev.preventDefault();
       const overlay = document.createElement('div');
@@ -2145,6 +2199,7 @@
       else if (d.chatReactMenu) { const menu=document.querySelector(`[data-reaction-menu=\"${CSS.escape(d.chatReactMenu)}\"]`); if(menu)menu.hidden=!menu.hidden; }
       else if (d.chatReaction) { const menu=b.closest('.pzl-reaction-menu'); if(menu)menu.hidden=true; reactToChatMessage(d.messageId,d.chatReaction); }
       else if (d.chatInsertEmoji) insertChatEmoji(d.chatInsertEmoji);
+      else if (d.chatStickerCategory !== undefined) selectChatStickerCategory(d.chatStickerCategory);
       else if (d.chatSticker) sendChatSticker(d.chatSticker);
       else if (d.chatStickerToggle !== undefined) { $('pzlStickerPicker').hidden = !$('pzlStickerPicker').hidden; $('pzlEmojiPicker').hidden = true; }
       else if (d.chatEmojiToggle !== undefined) { $('pzlEmojiPicker').hidden = !$('pzlEmojiPicker').hidden; $('pzlStickerPicker').hidden = true; }
