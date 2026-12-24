@@ -594,9 +594,17 @@
       return;
     }
     await refreshBeforeGuestWrite();         // lấy trạng thái trận mới nhất trước khi cho thoát
-    const room = state.rooms.find(r => String(r.code).toUpperCase() === me.room);
-    const p = room && state.players.find(x => x.roomId === room.id && !x.left && dg(x.phone) === me.phone);
-    if (p) { $('pzl').hidden = true; return window.vtLeave(); }   // có vé/nợ: dùng luồng thoát phòng sẵn có
+    const roomCode = String(me.room || session?.roomCode || '').toUpperCase();
+    const room = (state.rooms || []).find(r => String(r.code || '').toUpperCase() === roomCode);
+    const roomId = room?.id || session?.roomId || '';
+    const phone = dg(me.phone || session?.phone || '');
+    // Match by Lobby UUID first; some Lobby snapshots intentionally hide phone
+    // numbers, so phone-only matching can incorrectly skip the result image.
+    const inRoom = x => !roomId || String(x.roomId) === String(roomId);
+    const p = (state.players || []).find(x => !x.left && inRoom(x)
+      && me.id && String(x.lobbyMemberId || '') === String(me.id))
+      || (state.players || []).find(x => !x.left && inRoom(x) && phone && dg(x.phone) === phone);
+    if (p) { $('pzl').hidden = true; return window.vtLeave(p); }   // có lượt xé vé: mở ảnh tổng kết trước khi thoát
     if (!confirm('Thoát phòng và nhường slot?')) return;
     drop(true); clearPersistentGuestSession(); logout(true);
   }
@@ -1821,7 +1829,7 @@
     if (session?.role !== 'guest') return false;
     if (me) return leave();
     const player = (state.players || []).find(p => !p.left && dg(p.phone) === dg(session.phone) && (!session.roomId || p.roomId === session.roomId));
-    if (player && typeof window.vtLeave === 'function') return window.vtLeave();
+    if (player && typeof window.vtLeave === 'function') return window.vtLeave(player);
     if (!confirm('Bạn muốn thoát phòng và kết thúc phiên hiện tại?')) return false;
     drop(true); // explicit THOÁT PHÒNG: release membership and reserved slots
     try { if (typeof clearPersistentGuestSession === 'function') clearPersistentGuestSession(); } catch (_) {}
