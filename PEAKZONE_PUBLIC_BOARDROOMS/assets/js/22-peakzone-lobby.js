@@ -2,6 +2,9 @@
    Giữ slot nằm ở máy chủ (database/peakzone_lobby.sql). Ghép trận do máy chủ sân (đang mở trang) thực hiện. */
 (function () {
   'use strict';
+  // A second copy of this bundle must not create another chat launcher or polling loop.
+  if (window.__PZ_LOBBY_RUNTIME_ACTIVE__) return;
+  window.__PZ_LOBBY_RUNTIME_ACTIVE__ = true;
   const STORE = 'pz_lobby_v1';
   const ICE = [{ urls: 'stun:stun.l.google.com:19302' }];   // thêm máy chủ TURN tại đây nếu cần
   const dg = v => String(v || '').replace(/\D/g, '');
@@ -795,6 +798,18 @@
   let chatHeadsTray = null;
   let chatFabElement = null;
   let chatSearch = '';
+  // Chỉ mở danh sách hội thoại riêng sau khi người dùng đã vào phòng chung.
+  // Lưu theo từng tài khoản/phòng để lần sau không phải lặp lại bước giới thiệu.
+  function chatGroupEntrySeenKey() {
+    return `pz_chat_group_entry_seen_v1_${me?.court || ''}_${me?.room || ''}_${me?.id || 'guest'}`;
+  }
+  function hasEnteredGroupChat() {
+    try { return localStorage.getItem(chatGroupEntrySeenKey()) === '1'; }
+    catch (_) { return false; }
+  }
+  function markGroupChatEntered() {
+    try { localStorage.setItem(chatGroupEntrySeenKey(), '1'); } catch (_) {}
+  }
   let messageSearch = '';
   let replyDraft = null;
   // Keep the message action menu open across harmless chat refreshes.
@@ -899,15 +914,20 @@
     const needle = chatSearch.trim().toLocaleLowerCase('vi');
     const hiddenSet = hiddenChatMessages();
     const groupMessages = chats.filter(m => !m.directTo && !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId, hiddenSet));
-    const people = (cache[me.room] || []).filter(e => e && e.id && e.id !== me.id)
+    const groupEntrySeen = hasEnteredGroupChat();
+    const searchBox = $('pzlChatSearch')?.closest('.pzl-conv-search');
+    if (searchBox) searchBox.hidden = !groupEntrySeen;
+    const people = (groupEntrySeen ? (cache[me.room] || []) : []).filter(e => e && e.id && e.id !== me.id)
       .filter(e => !needle || String(e.name || '').toLocaleLowerCase('vi').includes(needle) || chatPreview(chatPeerMessages(e.id).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0]).toLocaleLowerCase('vi').includes(needle))
       .sort((a,b) => Number(!!b.online)-Number(!!a.online) || String(a.name||'').localeCompare(String(b.name||''),'vi'));
     const latestByPeer = peer => chatPeerMessages(peer).filter(m => !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId, hiddenSet)).slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0];
     const groupLast = groupMessages.slice().sort((a,b)=>chatMillis(b.sentAt)-chatMillis(a.sentAt))[0];
     const groupActive = activeChatPeer === 'group' ? ' active' : '';
-    const groupSub = groupLast ? `${groupLast.name || 'Thành viên'}: ${chatPreview(groupLast)}` : 'Trò chuyện với tất cả thành viên';
+    const groupSub = !groupEntrySeen
+      ? 'Chạm để vào phòng chung. Quay lại để xem các cuộc trò chuyện khác.'
+      : (groupLast ? `${groupLast.name || 'Thành viên'}: ${chatPreview(groupLast)}` : 'Trò chuyện với tất cả thành viên');
     const groupUnread = 0;
-    const groupRow = !isThreadHidden('group', groupLast) || activeChatPeer === 'group'
+    const groupRow = !groupEntrySeen || !isThreadHidden('group', groupLast) || activeChatPeer === 'group'
       ? `<div class="pzl-conversation-line"><button type="button" class="pzl-conversation${groupActive}" data-chat-peer="group"><span class="pzl-conv-avatar group">👥</span><span class="pzl-conv-copy"><b>Trà đá Vân Trì</b><small>${h(groupSub)}</small></span><span class="pzl-conv-meta"><small>${groupLast ? h(chatTimeLabel(groupLast.sentAt)) : ''}</small>${groupUnread ? `<i>${groupUnread}</i>` : ''}</span></button><button type="button" class="pzl-conv-delete" data-chat-delete-thread="group" title="Xóa cuộc trò chuyện" aria-label="Xóa cuộc trò chuyện Trà đá Vân Trì">🗑</button></div>` : '';
     const memberRows = people.map(e => {
       const last = latestByPeer(e.id), count = unreadCount(e.id), active = activeChatPeer === e.id ? ' active' : '';
@@ -969,6 +989,9 @@
   function renderChatHeads() {
     if (!chatHeadsTray) return;
     const peers = chatHeadPeerIds();
+    const mobileViewport = !!(window.matchMedia && window.matchMedia('(max-width:700px)').matches);
+    const root = $('pzl');
+    const showingConversationList = !!root?.classList.contains('pzl-chat-floating-list');
     const markup = peers.map(id => {
       const entry = member(id), name = entry?.name || chatPeerName(id), src = chatHeadAvatarUrl(entry), unread = unreadCount(id);
       const avatar = src
@@ -977,7 +1000,10 @@
       return `<button type="button" class="pzl-chat-peer-head" data-chat-head-peer="${h(id)}" title="Chat riêng với ${h(name)}" aria-label="Mở trò chuyện với ${h(name)}">${avatar}<i class="${chatPeerOnline(id)?'online':''}"></i>${unread ? `<b>${unread>99?'99+':unread}</b>` : ''}</button>`;
     }).join('');
     if (chatHeadsTray.innerHTML !== markup) chatHeadsTray.innerHTML = markup;
-    chatHeadsTray.hidden = peers.length === 0;
+    // Trên điện thoại không đặt avatar nổi chồng lên nội dung; tin nhắn riêng
+    // được xem trong danh sách sau khi bấm nút quay lại.
+    chatHeadsTray.hidden = !chatFloatingOpen || mobileViewport || showingConversationList
+      || chatFabDismissed || !!chatFabElement?.hidden || peers.length === 0;
     positionChatHeadsTray();
   }
   function currentThreadMessages() {
@@ -1010,6 +1036,7 @@
     if (!me) return;
     if (peerId !== 'group' && !member(peerId)) return toast('Thành viên này không còn trong sảnh.', 'warning');
     activeChatPeer = peerId || 'group';
+    if (activeChatPeer === 'group') markGroupChatEntered();
     if (activeChatPeer !== 'group') rememberChatHeadPeer(activeChatPeer);
     restoreChatThreadLocal(activeChatPeer);
     replyDraft = null;
@@ -2369,8 +2396,8 @@
       }
       const b = ev.target.closest('button'); if (!b || !me) return;
       const d = b.dataset;
-      if (d.tab) show(d.tab);
-      else if (d.chatBubbleEnable !== undefined) { chatFabDismissed=false; try{localStorage.removeItem('pz_chat_fab_dismissed_v1');}catch(_){}; renderChatHeads(); toast('Đã bật bong bóng Trà đá Vân Trì và các avatar chat riêng.','success'); }
+      if (d.tab) { show(d.tab); syncChatFabVisibility(); }
+      else if (d.chatBubbleEnable !== undefined) { setChatFabDismissed(false); renderChatHeads(); syncChatFabVisibility(); toast('Đã bật bong bóng Trà đá Vân Trì.','success'); }
       else if (d.chatPeer) openChatThread(d.chatPeer);
       else if (d.chatFloatClose !== undefined) { ev.preventDefault(); ev.stopPropagation(); closeFloatingChatWindow(); }
       else if (d.chatExit !== undefined) {
@@ -2640,12 +2667,12 @@
   fab.style.cssText = 'position:fixed;right:12px;bottom:calc(180px + env(safe-area-inset-bottom,0px));z-index:9999;background:#65a30d;color:#fff;font-weight:700;font-size:14px;padding:12px 16px;border-radius:999px;box-shadow:0 4px 14px #0008';
   async function openLobby() {
     if (session?.role === 'admin') {
-      if (me?.isOwnerLounge && $('pzl')) { $('pzl').hidden = false; return true; }
-      return openOwnerLobbyDashboard();
+      if (me?.isOwnerLounge && $('pzl')) { $('pzl').hidden = false; syncChatFabVisibility(); return true; }
+      const opened = openOwnerLobbyDashboard(); syncChatFabVisibility(); return opened;
     }
     if (session?.role !== 'guest') return false;
     if (!me) { blockedSession = ''; await join(); }
-    if (me && $('pzl')) { $('pzl').hidden = false; return true; }
+    if (me && $('pzl')) { $('pzl').hidden = false; syncChatFabVisibility(); return true; }
     toast(problem || 'Chưa vào được sảnh chờ. Hãy kiểm tra lại phiên đăng nhập và mã phòng.', 'error');
     return false;
   }
@@ -2696,6 +2723,7 @@
       renderChat();
     }
     renderChatHeads();
+    syncChatFabVisibility();
     markCurrentThreadRead();
     return true;
   }
@@ -2709,6 +2737,8 @@
     $('pzlMessenger')?.classList.remove('thread-open');
     renderConversations();
     renderChat();
+    renderChatHeads();
+    syncChatFabVisibility();
     return true;
   }
 
@@ -2737,6 +2767,7 @@
       tab = chatFloatingPrevTab || 'list';
     }
     chatFloatingPrevVisible = false;
+    syncChatFabVisibility();
     return true;
   }
 
@@ -2748,13 +2779,15 @@
   chatFab.setAttribute('aria-label', 'Mở danh sách cuộc trò chuyện Trà đá Vân Trì');
   chatFab.title = 'Trà đá Vân Trì · Danh sách trò chuyện';
   chatFab.innerHTML = `<span class="pzl-chat-fab-emoji" aria-hidden="true">🍵</span>`;
-  chatFab.style.cssText = 'position:fixed;right:18px;bottom:calc(22px + env(safe-area-inset-bottom,0px));z-index:10005;width:62px;height:62px;min-width:62px;min-height:62px;padding:0;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#1597e5,#1766c2);color:#fff;box-shadow:0 8px 24px #0b477455,0 2px 6px #0003;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;transition:box-shadow .16s ease';
+  chatFab.style.cssText = 'position:fixed;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:10005;width:48px;height:48px;min-width:48px;min-height:48px;padding:0;border:1px solid #ffffff88;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#1597e5b8,#1766c2b8);color:#fff;opacity:.4;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 3px 10px #0b477433;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;transition:opacity .18s ease,box-shadow .18s ease,transform .18s ease';
   const chatFabStyle = document.createElement('style');
   chatFabStyle.id = 'pzlChatFabStyle';
   chatFabStyle.textContent = `
     #pzlChatFab[hidden]{display:none!important}
-    #pzlChatFab .pzl-chat-fab-emoji{font-size:31px;line-height:1;filter:drop-shadow(0 2px 2px #06385a55)}
-    #pzlChatFab:active{transform:scale(.96)}#pzlChatFab:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}
+    #pzlChatFab{opacity:.4!important}
+    #pzlChatFab:hover,#pzlChatFab:focus-visible,#pzlChatFab:active{opacity:.9!important;box-shadow:0 5px 16px #0b477455!important}
+    #pzlChatFab .pzl-chat-fab-emoji{font-size:25px;line-height:1;opacity:.88;filter:drop-shadow(0 1px 1px #06385a44)}
+    #pzlChatFab:active{transform:scale(.96)}#pzlChatFab:focus-visible{outline:2px solid #fbbf24;outline-offset:2px}
     #pzlChatFab .pzl-chat-fab-badge[hidden]{display:none!important}
     #pzlChatFab .pzl-chat-fab-badge{position:absolute;right:-2px;top:-3px;min-width:20px;height:20px;padding:0 5px;display:grid;place-items:center;border-radius:20px;background:#ef4444;color:#fff;border:2px solid #fff;font-size:10px;font-weight:900}
     #pzlChatFabTrash{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:10006;min-width:190px;padding:12px 18px;border-radius:999px;background:#be123c;color:#fff;border:2px solid #fff;box-shadow:0 8px 25px #0005;font-size:13px;font-weight:900;text-align:center;pointer-events:none}
@@ -2780,12 +2813,16 @@
     #pzl.pzl-chat-floating-shell.pzl-chat-floating-list .pzl-conversations{display:flex!important;width:100%!important;min-width:0!important;flex:1 1 100%!important;border-right:0!important}
     #pzl.pzl-chat-floating-shell.pzl-chat-floating-list .pzl-chat-main{display:none!important}
     #pzl.pzl-chat-floating-shell.pzl-chat-floating-list .pzl-chat-exit{display:grid!important;place-items:center!important}
-    #pzl.pzl-chat-floating-shell .pzl-chat-back{display:none!important}
+    #pzl.pzl-chat-floating-shell .pzl-chat-back{display:grid!important;place-items:center!important;flex:0 0 40px!important;width:40px!important;min-width:40px!important;height:40px!important;min-height:40px!important}
+    #pzl.pzl-chat-floating-shell.pzl-chat-floating-list .pzl-chat-back{display:none!important}
     #pzl.pzl-chat-floating-shell #pzlChatFloatingClose{display:grid!important}
     #pzl.pzl-chat-floating-shell #pzlLog{min-height:0!important}
     @media(max-width:700px){
-      #pzlChatFab{width:56px!important;height:56px!important;min-width:56px!important;min-height:56px!important}
-      #pzlChatFab svg{width:28px;height:28px}
+      #pzlChatFab{width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;right:9px!important;bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;opacity:.28!important}
+      #pzlChatFab:hover,#pzlChatFab:focus-visible,#pzlChatFab:active{opacity:.86!important}
+      #pzlChatHeadsTray{display:none!important}
+      #pzlChatFab .pzl-chat-fab-emoji{font-size:22px}
+      #pzlChatFab svg{width:24px;height:24px}
       #pzl.pzl-chat-floating-shell.chat-mobile-mode{height:100dvh!important;min-height:100dvh!important;overflow:visible!important;background:transparent!important}
       #pzl.pzl-chat-floating-shell.chat-mobile-mode>main{top:auto!important;left:8px!important;right:8px!important;bottom:calc(76px + env(safe-area-inset-bottom,0px))!important;width:auto!important;height:min(78dvh,720px)!important;min-height:340px!important;max-width:none!important;border-radius:18px!important}
       #pzl.pzl-chat-floating-shell.chat-mobile-mode #pzlPane-chat{border-radius:18px!important}
@@ -2797,16 +2834,45 @@
   const fabBadge = document.createElement('span'); fabBadge.className = 'pzl-chat-fab-badge'; fabBadge.hidden = true; fabBadge.textContent = '0'; chatFab.appendChild(fabBadge);
   const fabTrash = document.createElement('div'); fabTrash.id = 'pzlChatFabTrash'; fabTrash.textContent = '🗑 Thả vào đây để ẩn bong bóng'; fabTrash.hidden = true; document.body.appendChild(fabTrash);
   let chatFabDragged = false, chatFabDrag = null, chatFabDismissed = false;
-  try { chatFabDismissed = localStorage.getItem('pz_chat_fab_dismissed_v1') === '1'; } catch (_) {}
+  const CHAT_FAB_DISMISSED_KEY = 'pz_chat_fab_dismissed_v2';
+  try { chatFabDismissed = localStorage.getItem(CHAT_FAB_DISMISSED_KEY) === '1'; } catch (_) {}
+  function setChatFabDismissed(value) {
+    chatFabDismissed = !!value;
+    try { if (chatFabDismissed) localStorage.setItem(CHAT_FAB_DISMISSED_KEY, '1'); else localStorage.removeItem(CHAT_FAB_DISMISSED_KEY); } catch (_) {}
+    syncChatFabVisibility();
+  }
+  function syncChatFabVisibility() {
+    const panelOpen = !!($('pzl') && !$('pzl').hidden);
+    const canUseChat = session?.role === 'guest' || (session?.role === 'admin' && !!me?.isOwnerLounge);
+    const shouldHide = !canUseChat || chatFabDismissed || (!chatFloatingOpen && panelOpen && tab === 'chat');
+    if (chatFab.hidden !== shouldHide) chatFab.hidden = shouldHide;
+    if (chatHeadsTray) {
+      const hideHeads = shouldHide || !chatFloatingOpen || chatHeadPeerIds().length === 0;
+      if (chatHeadsTray.hidden !== hideHeads) chatHeadsTray.hidden = hideHeads;
+    }
+  }
+  window.addEventListener('storage', event => {
+    if (event.key !== CHAT_FAB_DISMISSED_KEY) return;
+    chatFabDismissed = event.newValue === '1';
+    syncChatFabVisibility();
+  });
   try {
     const saved = JSON.parse(localStorage.getItem('pz_chat_fab_position_v1') || 'null');
-    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) { chatFab.style.left = `${saved.x}px`; chatFab.style.top = `${saved.y}px`; chatFab.style.right = 'auto'; chatFab.style.bottom = 'auto'; }
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      const edge = window.matchMedia && window.matchMedia('(max-width:700px)').matches ? 46 : 50;
+      const x = Math.max(4, Math.min(window.innerWidth - edge - 4, saved.x));
+      const y = Math.max(4, Math.min(window.innerHeight - edge - 4, saved.y));
+      chatFab.style.left = `${x}px`; chatFab.style.top = `${y}px`; chatFab.style.right = 'auto'; chatFab.style.bottom = 'auto';
+    }
   } catch (_) {}
   function updateChatFabBadge() {
     if (!me) { fabBadge.hidden = true; return; }
     const hiddenSet = hiddenChatMessages();
     const unread = chats.filter(m => m.directTo === me.id && m.from !== me.id && !['read','reaction','edit','pin'].includes(m.kind) && Number(m.eventId) > Number(chatReadMarkers.get(`${me.id}|${m.from}`)||0) && !isChatMessageHidden(m.messageId, hiddenSet)).length;
-    fabBadge.textContent = unread > 99 ? '99+' : String(unread); fabBadge.hidden = unread < 1;
+    const nextText = unread > 99 ? '99+' : String(unread);
+    if (fabBadge.textContent !== nextText) fabBadge.textContent = nextText;
+    const nextHidden = unread < 1;
+    if (fabBadge.hidden !== nextHidden) fabBadge.hidden = nextHidden;
   }
   chatFab.addEventListener('pointerdown', event => {
     if (event.button !== undefined && event.button !== 0) return;
@@ -2835,8 +2901,9 @@
       const cx=r.left+r.width/2, cy=r.top+r.height/2;
       const over=cx>=tr.left&&cx<=tr.right&&cy>=tr.top&&cy<=tr.bottom;
       if (over) {
-        chatFabDismissed=true; try { localStorage.setItem('pz_chat_fab_dismissed_v1','1'); } catch (_) {}
-        chatFab.hidden=true; if (chatHeadsTray) chatHeadsTray.hidden=true; toast('Đã ẩn bong bóng chat. Mở Chat và chọn “Hiện bong bóng” để bật lại.','info');
+        setChatFabDismissed(true);
+        chatFab.hidden = true; if (chatHeadsTray) chatHeadsTray.hidden = true; fabBadge.hidden = true;
+        toast('Đã ẩn bong bóng chat. Mở Chat và chọn “Hiện bong bóng” để bật lại.','info');
       } else {
         try { localStorage.setItem('pz_chat_fab_position_v1', JSON.stringify({x:r.left,y:r.top})); } catch (_) {}
       }
@@ -2870,6 +2937,7 @@
     }
   });
   document.body.appendChild(chatFab);
+  syncChatFabVisibility();
   chatHeadsTray = document.createElement('div');
   chatHeadsTray.id = 'pzlChatHeadsTray';
   chatHeadsTray.hidden = true;
@@ -2884,15 +2952,20 @@
   });
   document.body.appendChild(chatHeadsTray);
   renderChatHeads();
+  // pzAfter hooks handle the transition from login to the main screen and tab changes.
+  // The launcher therefore appears after a guest session is created without polling.
+  if (typeof pzAfter === 'function') {
+    pzAfter('renderAll', () => { syncChatFabVisibility(); updateChatFabBadge(); });
+    pzAfter('switchTab', syncChatFabVisibility);
+  }
 
   setInterval(() => {
     if (document.hidden) return;
     const panelOpen = !!($('pzl') && !$('pzl').hidden);
-    fab.hidden = session?.role !== 'admin' || panelOpen;
-    const canUseChat = session?.role === 'guest' || (session?.role === 'admin' && !!me?.isOwnerLounge);
-    chatFab.hidden = !canUseChat || chatFabDismissed || (!chatFloatingOpen && panelOpen && tab === 'chat');
-    if (chatHeadsTray) chatHeadsTray.hidden = chatFab.hidden || chatHeadPeerIds().length === 0;
-    positionChatHeadsTray();
+    const nextFabHidden = session?.role !== 'admin' || panelOpen;
+    if (fab.hidden !== nextFabHidden) fab.hidden = nextFabHidden;
+    // Chỉ cập nhật số chưa đọc; không liên tục ghi lại trạng thái hiển thị/vị trí
+    // của bong bóng vì việc đó có thể gây nhấp nháy trên điện thoại.
     updateChatFabBadge();
   }, 1000);
 
@@ -2915,7 +2988,9 @@
   setInterval(() => { if (!document.hidden && me && sbClient) pull(); }, 1000);
   // Mở lại màn hình / có mạng lại: cập nhật ngay, không đợi vòng lặp.
   const wake = () => {
-    if (document.hidden || !me || !sbClient) return;
+    if (document.hidden) return;
+    syncChatFabVisibility();
+    if (!me || !sbClient) return;
     if (session?.role === 'guest') guestTick().catch(fail);
     else if (session?.role === 'admin' && me.isOwnerLounge) ownerLoungeTick().catch(fail);
   };
