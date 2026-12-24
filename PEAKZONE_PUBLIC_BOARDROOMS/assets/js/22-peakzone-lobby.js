@@ -747,6 +747,10 @@
   let chatSearch = '';
   let messageSearch = '';
   let replyDraft = null;
+  // Keep the message action menu open across harmless chat refreshes.
+  // The chat is polled/re-rendered as messages arrive; DOM-only toggles
+  // used to be lost when renderChat rebuilt the message list.
+  let openChatMoreMessage = '';
   const CHAT_STICKERS = ['🥰','😍','😂','🤣','😭','🙏','❤️','💖','🎾','🏓','🍵','👏','🔥','🎉','💪','😎','🐼','🐶'];
   function chatLocalKey(kind) { return `pz_chat_${kind}_v1_${me?.court || ''}_${me?.room || ''}_${me?.id || 'guest'}`; }
   function readChatLocal(kind, fallback) {
@@ -987,7 +991,10 @@
       const favorite = favoriteChatMessages().has(String(m.messageId));
       const readKey = `${m.directTo}|${me.id}`;
       const read = mine && m.directTo && Number(chatReadMarkers.get(readKey)||0)>=Number(m.eventId) ? '<span class="pzl-chat-read">Đã xem</span>' : '';
-      const messageMenu = `<div class="pzl-message-actions"><button type="button" data-chat-reply="${h(m.messageId)}" title="Trả lời" aria-label="Trả lời">↩</button><button type="button" data-chat-react-menu="${h(m.messageId)}" title="Thả cảm xúc" aria-label="Thả cảm xúc">☺</button><button type="button" data-chat-more-menu="${h(m.messageId)}" title="Thêm thao tác" aria-label="Thêm thao tác">⋯</button></div><div class="pzl-message-more" data-message-more="${h(m.messageId)}" hidden>${canEdit?`<button type="button" data-chat-edit="${h(m.messageId)}">✏️ Sửa tin nhắn</button>`:''}<button type="button" data-chat-copy="${h(m.messageId)}">📋 Sao chép</button><button type="button" data-chat-forward="${h(m.messageId)}">↗ Chuyển tiếp</button><button type="button" data-chat-favorite="${h(m.messageId)}">${favorite?'★ Bỏ quan trọng':'☆ Đánh dấu quan trọng'}</button><button type="button" data-chat-pin="${h(m.messageId)}">${m.pinned?'📌 Bỏ ghim':'📌 Ghim tin nhắn'}</button><button type="button" data-chat-delete="${h(m.messageId)}">🗑 Xóa ở phía tôi</button>${canRecall?`<button type="button" class="danger" data-chat-recall="${h(m.messageId)}">↶ Thu hồi với mọi người</button>`:''}</div><div class="pzl-reaction-menu" data-reaction-menu="${h(m.messageId)}" hidden>${['👍','❤️','😂','😮','😢','👏'].map(e=>`<button type="button" data-chat-reaction="${e}" data-message-id="${h(m.messageId)}" aria-label="Thả ${e}">${e}</button>`).join('')}</div>`;
+      // Older events may have no messageId; use the event id so the ⋯ menu
+      // remains addressable instead of silently doing nothing.
+      const menuKey = String(m.messageId || (m.eventId ? `event-${m.eventId}` : ''));
+      const messageMenu = `<div class="pzl-message-actions"><button type="button" data-chat-reply="${h(m.messageId)}" title="Trả lời" aria-label="Trả lời">↩</button><button type="button" data-chat-react-menu="${h(m.messageId)}" title="Thả cảm xúc" aria-label="Thả cảm xúc">☺</button><button type="button" data-chat-more-menu="${h(menuKey)}" title="Thêm thao tác" aria-label="Thêm thao tác">⋯</button></div><div class="pzl-message-more" data-message-more="${h(menuKey)}"${openChatMoreMessage === menuKey ? '' : ' hidden'}>${canEdit?`<button type="button" data-chat-edit="${h(m.messageId)}">✏️ Sửa tin nhắn</button>`:''}<button type="button" data-chat-copy="${h(m.messageId)}">📋 Sao chép</button><button type="button" data-chat-forward="${h(m.messageId)}">↗ Chuyển tiếp</button><button type="button" data-chat-favorite="${h(m.messageId)}">${favorite?'★ Bỏ quan trọng':'☆ Đánh dấu quan trọng'}</button><button type="button" data-chat-pin="${h(m.messageId)}">${m.pinned?'📌 Bỏ ghim':'📌 Ghim tin nhắn'}</button><button type="button" data-chat-delete="${h(m.messageId)}">🗑 Xóa ở phía tôi</button>${canRecall?`<button type="button" class="danger" data-chat-recall="${h(m.messageId)}">↶ Thu hồi với mọi người</button>`:''}</div><div class="pzl-reaction-menu" data-reaction-menu="${h(m.messageId)}" hidden>${['👍','❤️','😂','😮','😢','👏'].map(e=>`<button type="button" data-chat-reaction="${e}" data-message-id="${h(m.messageId)}" aria-label="Thả ${e}">${e}</button>`).join('')}</div>`;
       const markers = `${m.edited ? '<small class="pzl-chat-edited">· đã sửa</small>' : ''}${m.pinned ? '<small class="pzl-chat-pinned">📌 Đã ghim</small>' : ''}${favorite ? '<small class="pzl-chat-favorite">⭐ Quan trọng</small>' : ''}`;
       return `${divider}<article class="pzl-chat-row${ownClass}">${!mine ? `<div class="pzl-chat-avatar" aria-hidden="true">${h(chatInitial(m.name))}</div>` : ''}<div class="pzl-chat-body">${!mine ? `<div class="pzl-chat-sender">${h(m.name)}</div>` : ''}<div class="pzl-chat-bubble">${quote}${body}${markers}<div class="pzl-chat-time">${h(chatTimeLabel(m.sentAt))} ${read}</div></div>${reactionHtml ? `<div class="pzl-message-reactions">${reactionHtml}</div>` : ''}${messageMenu}</div></article>`;
     }).join('') || `<div class="pzl-chat-empty"><span>👋</span><b>${needle?'Không tìm thấy tin nhắn':'Chưa có tin nhắn'}</b><small>${needle?'Thử từ khóa khác.':'Hãy gửi lời chào đầu tiên trong cuộc trò chuyện.'}</small></div>`;
@@ -1594,6 +1601,12 @@
   }
 
   /* ---------- Màn hình phòng ---------- */
+  function syncChatMobileShell() {
+    const root = $('pzl');
+    if (!root) return;
+    const mobile = !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches);
+    root.classList.toggle('chat-mobile-mode', tab === 'chat' && mobile);
+  }
   function show(t) {
     tab = t; pick = -1;
     const isGame = t === 'chess' || t === 'xiangqi';
@@ -1602,6 +1615,16 @@
     ['list', 'game', 'chat', 'call', 'boardrooms'].forEach(p => { const el=$('pzlPane-' + p); if(el) el.hidden = p !== pane; });
     document.querySelectorAll('#pzl nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === navTab));
     $('pzlTab-' + navTab)?.classList.remove('new');
+    if (t === 'chat') {
+      const mobile = !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches);
+      const messenger = $('pzlMessenger');
+      // Zalo-style mobile entry: show the conversation list first; selecting a row opens the thread.
+      if (mobile) messenger?.classList.remove('thread-open');
+      else messenger?.classList.add('thread-open');
+    } else {
+      $('pzlMessenger')?.classList.remove('thread-open');
+    }
+    syncChatMobileShell();
     if (t === 'boardrooms') {
       if ($('pzlBoardHub')) $('pzlBoardHub').hidden = false;
       if ($('pzlPublicBoards')) $('pzlPublicBoards').hidden = true;
@@ -1938,11 +1961,11 @@
 #pzl .pzl-chat-quote b{font-size:10px;color:#275b80}
 #pzl .pzl-chat-quote small{font-size:11px;color:#61778a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:250px}
 #pzl .pzl-chat-read{color:#1686d9;font-weight:850;margin-left:4px}
-#pzl .pzl-message-actions{display:flex;gap:4px;align-items:center;opacity:.78;margin:3px 4px 0}
+#pzl .pzl-message-actions{position:relative;z-index:9;display:flex;gap:4px;align-items:center;opacity:.92;margin:3px 4px 0}
 #pzl .pzl-message-actions button{min-height:25px!important;height:25px;padding:1px 7px!important;border:1px solid #d8e2eb!important;border-radius:14px!important;background:#fff!important;color:#516a80!important;font-size:12px!important;line-height:1}
 #pzl .pzl-chat-row.mine .pzl-message-actions{justify-content:flex-end}
 #pzl .pzl-message-actions button:hover{background:#e6f3ff!important;color:#176da9!important}
-#pzl .pzl-message-more{display:flex;flex-wrap:wrap;gap:4px;margin:4px 4px;padding:6px;background:#fff;border:1px solid #dce6ef;border-radius:11px;width:min(310px,78vw);box-shadow:0 5px 18px #173b5a18}
+#pzl .pzl-message-more{position:relative;z-index:12;display:flex;flex-wrap:wrap;gap:4px;margin:4px 4px;padding:6px;background:#fff;border:1px solid #dce6ef;border-radius:11px;width:min(310px,78vw);box-shadow:0 8px 24px #173b5a28}
 #pzl .pzl-message-more[hidden]{display:none!important}
 #pzl .pzl-message-more button{min-height:29px!important;padding:4px 8px!important;background:#f5f8fb!important;color:#29455e!important;border:1px solid #e3eaf0!important;border-radius:8px!important;font-size:10px!important}
 #pzl .pzl-message-more button.danger{background:#fff1f2!important;color:#be123c!important}
@@ -1985,11 +2008,66 @@
  #pzl #pzlForm{gap:5px;padding:7px 6px calc(7px + env(safe-area-inset-bottom,0px))}
  #pzl .pzl-chat-tool,#pzl .pzl-chat-send{width:34px;min-width:34px;height:34px;min-height:34px}
 }
+/* Zalo-like full-screen mobile chat shell: list first, conversation second. */
+#pzl .pzl-chat-exit{display:none;width:38px;min-width:38px!important;height:38px;min-height:38px!important;padding:0!important;border-radius:50%!important;background:#eef5fb!important;color:#175781!important;font-size:27px!important;line-height:1}
+#pzl .pzl-conv-heading{min-width:0;flex:1}
+@media(max-width:700px){
+ #pzl.chat-mobile-mode{overflow:hidden;height:100dvh;min-height:100dvh;overscroll-behavior:none}
+ #pzl.chat-mobile-mode>header,
+ #pzl.chat-mobile-mode>#pzlLobbyStatus,
+ #pzl.chat-mobile-mode>nav{display:none!important}
+ #pzl.chat-mobile-mode>main{display:flex;flex:1 1 auto;min-height:0;height:100%;overflow:hidden;padding:0!important;margin:0!important}
+ #pzl.chat-mobile-mode #pzlPane-chat{display:flex!important;flex:1 1 auto;width:100%;height:100%!important;min-height:0!important;max-height:none;border:0;border-radius:0;padding:0!important;margin:0!important;overflow:hidden}
+ #pzl.chat-mobile-mode .pzl-messenger{width:100%;height:100%;min-height:0;border:0;border-radius:0;overflow:hidden}
+ #pzl.chat-mobile-mode .pzl-conversations,
+ #pzl.chat-mobile-mode .pzl-chat-main{min-height:0;height:100%;max-height:none}
+ #pzl.chat-mobile-mode .pzl-conv-head{min-height:64px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;gap:10px;border-bottom:1px solid #e4ebf1}
+ #pzl.chat-mobile-mode .pzl-chat-exit{display:grid;place-items:center}
+ #pzl.chat-mobile-mode .pzl-conv-head b{font-size:19px}
+ #pzl.chat-mobile-mode .pzl-conv-head small{font-size:11px}
+ #pzl.chat-mobile-mode .pzl-conv-search{height:42px;margin:10px 12px 8px;border-radius:22px}
+ #pzl.chat-mobile-mode .pzl-conv-search input{font-size:14px!important}
+ #pzl.chat-mobile-mode .pzl-conv-list{padding:0 8px calc(12px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+ #pzl.chat-mobile-mode .pzl-conversation-line{gap:5px;margin:2px 0;border-bottom:1px solid #f0f3f6}
+ #pzl.chat-mobile-mode .pzl-conversation{min-height:76px!important;padding:10px 7px!important;border-radius:10px!important}
+ #pzl.chat-mobile-mode .pzl-conv-avatar{width:50px;height:50px;flex-basis:50px;font-size:14px}
+ #pzl.chat-mobile-mode .pzl-conv-copy b{font-size:14px}
+ #pzl.chat-mobile-mode .pzl-conv-copy small{font-size:12px;margin-top:5px}
+ #pzl.chat-mobile-mode .pzl-conv-meta small{font-size:10px}
+ #pzl.chat-mobile-mode .pzl-conv-delete{width:36px;min-width:36px!important;height:36px;min-height:36px!important}
+ #pzl.chat-mobile-mode .pzl-chat-header{min-height:62px;padding:calc(7px + env(safe-area-inset-top,0px)) 10px 7px;gap:8px}
+ #pzl.chat-mobile-mode .pzl-chat-back{width:40px;min-width:40px!important;height:40px;min-height:40px!important;font-size:30px!important}
+ #pzl.chat-mobile-mode .pzl-chat-header-icon{width:42px;height:42px;flex-basis:42px}
+ #pzl.chat-mobile-mode .pzl-chat-header-title b{font-size:14px}
+ #pzl.chat-mobile-mode .pzl-chat-header-title small{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #pzl.chat-mobile-mode .pzl-message-search{height:36px;margin:6px 10px 0;border-radius:18px}
+ #pzl.chat-mobile-mode .pzl-message-search input{font-size:13px!important}
+ #pzl.chat-mobile-mode #pzlLog{flex:1 1 auto;min-height:0;height:auto;max-height:none;padding:10px 9px calc(12px + env(safe-area-inset-bottom,0px));overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;background:#eaf1f7}
+ #pzl.chat-mobile-mode .pzl-chat-row{gap:6px;margin:9px 0}
+ #pzl.chat-mobile-mode .pzl-chat-avatar{width:30px;height:30px;flex-basis:30px}
+ #pzl.chat-mobile-mode .pzl-chat-body{max-width:84%}
+ #pzl.chat-mobile-mode .pzl-chat-bubble{padding:9px 11px 6px;border-radius:17px 17px 17px 5px}
+ #pzl.chat-mobile-mode .pzl-chat-row.mine .pzl-chat-bubble{border-radius:17px 17px 5px 17px}
+ #pzl.chat-mobile-mode .pzl-chat-text{font-size:14px;line-height:1.48}
+ #pzl.chat-mobile-mode .pzl-message-actions{gap:5px;flex-wrap:wrap}
+ #pzl.chat-mobile-mode .pzl-message-actions button{min-height:32px!important;height:32px;padding:3px 9px!important;font-size:13px!important}
+ #pzl.chat-mobile-mode .pzl-message-more{width:min(320px,90vw);gap:6px;padding:8px}
+ #pzl.chat-mobile-mode .pzl-message-more button{min-height:40px!important;font-size:12px!important;padding:7px 10px!important}
+ #pzl.chat-mobile-mode #pzlReplyPreview,
+ #pzl.chat-mobile-mode #pzlVoicePreview{flex:0 0 auto;max-height:26dvh;overflow:auto}
+ #pzl.chat-mobile-mode #pzlForm{position:relative;z-index:4;display:flex;flex-wrap:nowrap;align-items:center;gap:5px;min-height:58px;padding:7px 7px calc(7px + env(safe-area-inset-bottom,0px));border-top:1px solid #dce5ed;background:#fff;flex:0 0 auto}
+ #pzl.chat-mobile-mode #pzlForm input#pzlText{flex:1 1 auto;width:0;min-width:0;height:42px;min-height:42px;margin:0;padding:9px 12px!important;font-size:14px!important;border-radius:22px!important}
+ #pzl.chat-mobile-mode .pzl-chat-tool,
+ #pzl.chat-mobile-mode .pzl-chat-send{width:38px;min-width:38px;height:40px;min-height:40px;flex:0 0 38px;font-size:18px!important}
+ #pzl.chat-mobile-mode .pzl-sticker-picker{grid-template-columns:repeat(5,minmax(0,1fr));max-height:30dvh;overflow:auto;padding-bottom:calc(9px + env(safe-area-inset-bottom,0px))}
+ #pzl.chat-mobile-mode .pzl-emoji-picker{max-height:24dvh;overflow:auto;padding-bottom:calc(7px + env(safe-area-inset-bottom,0px))}
+ #pzl.chat-mobile-mode #pzlChatImageLightbox{padding:12px}
+}
 `;
     document.head.appendChild(css);
     const el = document.createElement('div'); el.id = 'pzl';
     el.innerHTML = `<header class="row" style="padding-top:calc(8px + env(safe-area-inset-top,0px))"><b id="pzlTitle"></b><span><button type="button" data-do="hide">Thu nhỏ</button> <button type="button" data-do="leave" class="bad">Thoát phòng</button></span></header>
-<div><p id="pzlHint"></p><button type="button" id="pzlStart" data-do="start" class="start"></button><div id="pzlInvite"></div></div>
+<div id="pzlLobbyStatus"><p id="pzlHint"></p><button type="button" id="pzlStart" data-do="start" class="start"></button><div id="pzlInvite"></div></div>
 <nav>${[['list', '🎟️ Điểm danh'], ['boardrooms', '♟ Phòng cờ'], ['chat', '💬 Chat'], ['call', '📹 Mic/Video']].map(([k, l]) => `<button type="button" id="pzlTab-${k}" data-tab="${k}">${l}</button>`).join('')}</nav>
 <main><section id="pzlPane-list">${RULES}<div id="pzlCheckinCard" class="pzl-checkin-card"><div class="pzl-checkin-top"><b>🎟️ ĐIỂM DANH · SẢNH CHỜ XÉ VÉ</b><span id="pzlCheckinState" class="pzl-checkin-state">ĐANG KIỂM TRA…</span></div><div class="pzl-checkin-guide">Điểm danh một lần để vào sảnh chờ. Nếu cần thay đổi giờ chơi, chọn “Sửa khung giờ của tôi” bên dưới.</div><div id="pzlCheckinSlots" class="pzl-checkin-slots">Đang tải trạng thái điểm danh…</div><button type="button" id="pzlCheckinEdit" data-member-edit="1" class="pzl-checkin-edit">Sửa khung giờ của tôi</button></div><div id="pzlMembers"></div></section><section id="pzlPane-boardrooms" hidden>
 <div id="pzlBoardHub" class="pzl-board-hub">
@@ -1998,7 +2076,7 @@
 <button type="button" class="pzl-board-option" data-board-open="public"><strong>🌐 Phòng cờ công khai</strong><small>Tạo phòng, nhập mã và xin vào phòng</small></button>
 </div>
 <div id="pzlPublicBoards" hidden><button type="button" class="pzl-board-back" data-board-back="hub">← Danh mục Phòng cờ</button><div id="pzlPublicBoardsMount"></div></div>
-</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger thread-open" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><div><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>${CHAT_STICKERS.map(e=>`<button type="button" data-chat-sticker="${e}" aria-label="Gửi nhãn dán ${e}">${e}</button>`).join('')}</div><form id="pzlForm"><button id="pzlStickerToggle" class="pzl-chat-tool" type="button" data-chat-sticker-toggle aria-label="Nhãn dán" title="Nhãn dán">🧩</button><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼️</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại" title="Tin nhắn thoại">🎙</button><button id="pzlEmojiToggle" class="pzl-chat-tool" type="button" data-chat-emoji-toggle aria-label="Biểu tượng cảm xúc" title="Biểu tượng cảm xúc">😊</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn">➤</button></form></div></div></section>
+</section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>${CHAT_STICKERS.map(e=>`<button type="button" data-chat-sticker="${e}" aria-label="Gửi nhãn dán ${e}">${e}</button>`).join('')}</div><form id="pzlForm"><button id="pzlStickerToggle" class="pzl-chat-tool" type="button" data-chat-sticker-toggle aria-label="Nhãn dán" title="Nhãn dán">🧩</button><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼️</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại" title="Tin nhắn thoại">🎙</button><button id="pzlEmojiToggle" class="pzl-chat-tool" type="button" data-chat-emoji-toggle aria-label="Biểu tượng cảm xúc" title="Biểu tượng cảm xúc">😊</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn">➤</button></form></div></div></section>
 <section id="pzlPane-call" hidden><div class="pzl-meet-head"><div><b>📹 Trà đá Vân Trì · Phòng họp</b><small id="pzlMeetStatus">Chưa tham gia cuộc gọi</small></div><span class="pzl-meet-count" id="pzlMeetCount">0 người trong cuộc gọi</span></div><div class="pzl-meet-stage"><div id="pzlMeetEmpty" class="pzl-meet-empty"><span class="symbol">🎥</span><b>Cuộc gọi video và micro</b><small>Tham gia bằng micro hoặc camera. Thành viên và chủ sân cùng sử dụng một giao diện.</small></div><div id="pzlVideos"></div></div><div id="pzlMeetPrejoin" class="pzl-meet-prejoin"><b>Sẵn sàng tham gia?</b><p>Chọn cách vào phòng họp. Bạn có thể bật hoặc tắt micro và camera trong cuộc gọi.</p><div class="pzl-meet-join-actions"><button type="button" class="pzl-meet-join secondary" data-call="mic">🎙 Tham gia bằng mic</button><button type="button" class="pzl-meet-join" data-call="video">📹 Tham gia bằng video</button></div></div><div id="pzlCallBar"></div></section></main>`;
     document.body.appendChild(el);
     el.addEventListener('click', ev => {
@@ -2027,21 +2105,42 @@
       closeButton.focus();
     });
     el.addEventListener('click', ev => {
+      // Close an open message menu only when the user clicks outside it.
+      // Clicking inside the menu must not bubble into the dismiss behavior.
+      const insideActionArea = ev.target.closest('.pzl-message-actions, .pzl-message-more');
+      const selectedMenuAction = ev.target.closest('.pzl-message-more button');
+      if (selectedMenuAction) {
+        openChatMoreMessage = '';
+        const activeMenu = selectedMenuAction.closest('.pzl-message-more');
+        if (activeMenu) activeMenu.hidden = true;
+      } else if (!insideActionArea && openChatMoreMessage) {
+        openChatMoreMessage = '';
+        el.querySelectorAll('.pzl-message-more').forEach(menu => { menu.hidden = true; });
+      }
       const b = ev.target.closest('button'); if (!b || !me) return;
       const d = b.dataset;
       if (d.tab) show(d.tab);
       else if (d.chatBubbleEnable !== undefined) { chatFabDismissed=false; try{localStorage.removeItem('pz_chat_fab_dismissed_v1');}catch(_){}; toast('Đã bật bong bóng chat. Bạn có thể kéo đến vị trí bất kỳ.','success'); }
       else if (d.chatPeer) openChatThread(d.chatPeer);
+      else if (d.chatExit !== undefined) show('list');
       else if (d.chatDeleteThread !== undefined) { ev.preventDefault(); ev.stopPropagation(); deleteChatThreadLocal(d.chatDeleteThread); }
       else if (d.chatBack !== undefined) $('pzlMessenger')?.classList.remove('thread-open');
       else if (d.chatReply) setChatReply(d.chatReply);
-      else if (d.chatMoreMenu) { const menu=document.querySelector(`[data-message-more="${CSS.escape(d.chatMoreMenu)}"]`); if(menu)menu.hidden=!menu.hidden; }
-      else if (d.chatEdit) editChatMessage(d.chatEdit);
-      else if (d.chatCopy) copyChatMessage(d.chatCopy);
-      else if (d.chatForward) forwardChatMessage(d.chatForward);
-      else if (d.chatFavorite) { const on=toggleChatFavoriteLocal(d.chatFavorite); renderChat(); toast(on?'Đã đánh dấu tin nhắn quan trọng.':'Đã bỏ đánh dấu quan trọng.','success'); }
-      else if (d.chatPin) pinChatMessage(d.chatPin);
-      else if (d.chatDelete) deleteChatMessageLocal(d.chatDelete);
+      else if (d.chatMoreMenu !== undefined) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const key = String(d.chatMoreMenu || '');
+        openChatMoreMessage = openChatMoreMessage === key ? '' : key;
+        el.querySelectorAll('.pzl-message-more').forEach(menu => {
+          menu.hidden = !openChatMoreMessage || menu.dataset.messageMore !== openChatMoreMessage;
+        });
+      }
+      else if (d.chatEdit) { openChatMoreMessage = ''; editChatMessage(d.chatEdit); }
+      else if (d.chatCopy) { openChatMoreMessage = ''; copyChatMessage(d.chatCopy); }
+      else if (d.chatForward) { openChatMoreMessage = ''; forwardChatMessage(d.chatForward); }
+      else if (d.chatFavorite) { openChatMoreMessage = ''; const on=toggleChatFavoriteLocal(d.chatFavorite); renderChat(); toast(on?'Đã đánh dấu tin nhắn quan trọng.':'Đã bỏ đánh dấu quan trọng.','success'); }
+      else if (d.chatPin) { openChatMoreMessage = ''; pinChatMessage(d.chatPin); }
+      else if (d.chatDelete) { openChatMoreMessage = ''; deleteChatMessageLocal(d.chatDelete); }
       else if (d.chatCancelReply !== undefined) { replyDraft=null; renderReplyPreview(); }
       else if (d.chatReactMenu) { const menu=document.querySelector(`[data-reaction-menu=\"${CSS.escape(d.chatReactMenu)}\"]`); if(menu)menu.hidden=!menu.hidden; }
       else if (d.chatReaction) { const menu=b.closest('.pzl-reaction-menu'); if(menu)menu.hidden=true; reactToChatMessage(d.messageId,d.chatReaction); }
@@ -2053,7 +2152,7 @@
       else if (b.dataset.voiceSend!==undefined) sendVoiceDraft();
       else if (b.dataset.voiceRetake!==undefined) { clearVoiceDraft(); startVoiceMessage(); }
       else if (b.dataset.voiceCancel!==undefined) { clearVoiceDraft(); if($('pzlVoice'))$('pzlVoice').textContent='🎙'; }
-      else if (d.chatRecall) recallChatMessage(d.chatRecall);
+      else if (d.chatRecall) { openChatMoreMessage = ''; recallChatMessage(d.chatRecall); }
       else if (d.boardOpen === 'chess' || d.boardOpen === 'xiangqi') show(d.boardOpen);
       else if (d.boardOpen === 'public') {
         $('pzlBoardHub').hidden = true; $('pzlPublicBoards').hidden = false;
@@ -2074,6 +2173,17 @@
       else if (d.call === 'screen') toggleScreenShare();
       else gameClick(b);
     });
+    el.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape' && openChatMoreMessage) {
+        openChatMoreMessage = '';
+        el.querySelectorAll('.pzl-message-more').forEach(menu => { menu.hidden = true; });
+      }
+    });
+    document.addEventListener('pointerdown', ev => {
+      if (!openChatMoreMessage || el.contains(ev.target)) return;
+      openChatMoreMessage = '';
+      el.querySelectorAll('.pzl-message-more').forEach(menu => { menu.hidden = true; });
+    }, true);
     $('pzlChatSearch').addEventListener('input', ev => { chatSearch=ev.target.value||''; renderConversations(); });
     $('pzlMessageSearch').addEventListener('input', ev => { messageSearch=ev.target.value||''; renderChat(); });
     $('pzlForm').addEventListener('submit', async ev => {
@@ -2089,6 +2199,7 @@
       if (voiceRecorder?.state === 'recording') finishVoiceRecording();
       else if (!voiceDraftBlob) startVoiceMessage();
     });
+    window.addEventListener('resize', syncChatMobileShell, { passive: true });
     show('list'); renderCall(); renderChat();
   }
 
