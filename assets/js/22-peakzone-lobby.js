@@ -812,12 +812,21 @@
     muted = new Set(ids);
     const now = imMuted();
     if (was !== now) {
+      const restoreMic = !now && (stream?.getAudioTracks() || []).some(t => preMuteTrackStates.get(t.id) === true);
+      const restoreCamera = !now && (stream?.getVideoTracks() || []).some(t => preMuteTrackStates.get(t.id) === true);
       if (now) {
         [...(stream?.getTracks() || []), ...(screenStream?.getTracks() || [])].forEach(t => { preMuteTrackStates.set(t.id, t.enabled !== false); t.enabled = false; });
       } else {
         [...(stream?.getTracks() || []), ...(screenStream?.getTracks() || [])].forEach(t => { if (preMuteTrackStates.has(t.id)) t.enabled = preMuteTrackStates.get(t.id); });
         preMuteTrackStates.clear();
       }
+      try {
+        if (liveKitRoom?.localParticipant) {
+          const participant = liveKitRoom.localParticipant;
+          if (now) Promise.all([participant.setMicrophoneEnabled(false), participant.setCameraEnabled(false)]).catch(e => console.warn('[PeakZone mute tracks]', e));
+          else Promise.all([participant.setMicrophoneEnabled(restoreMic), participant.setCameraEnabled(restoreCamera)]).catch(e => console.warn('[PeakZone unmute tracks]', e));
+        }
+      } catch (_) {}
       try { if (stream) signal(Object.assign({ type: 'media-state' }, selfMediaState())); } catch (_) {}
       toast(now ? 'Chủ sân đã KHÓA MÕM bạn: tạm khóa chat, micro và camera.' : 'Bạn đã được mở khóa chat, micro và camera.', now ? 'error' : 'success');
       renderCall(); refreshLocalTile();
@@ -2511,6 +2520,464 @@
     const micLabel = mic?.enabled ? 'Tắt mic' : 'Bật mic';
     const cameraLabel = screenStream ? 'Dừng chia sẻ' : (camera ? (camera.enabled ? 'Tắt camera' : 'Bật camera') : 'Bật camera');
     bar.innerHTML = `<div class="pzl-meet-controls"><button type="button" data-call="mic-toggle" class="pzl-meet-control ${mic?.enabled ? '' : 'off'}" aria-label="${micLabel}"><span>${mic?.enabled ? '🎙️' : '🔇'}</span><small>${micLabel}</small></button><button type="button" data-call="camera-toggle" class="pzl-meet-control ${videoActive ? '' : 'off'}" aria-label="${cameraLabel}"><span>${videoActive ? '📹' : '📷'}</span><small>${cameraLabel}</small></button><button type="button" data-call="screen" class="pzl-meet-control ${screenStream ? 'active' : ''}" aria-label="Chia sẻ màn hình"><span>▣</span><small>${screenStream ? 'Dừng chia sẻ' : 'Chia sẻ màn hình'}</small></button><button type="button" data-call="end" class="pzl-meet-end" aria-label="Rời cuộc gọi"><span>☎</span><small>Rời cuộc gọi</small></button></div>`;
+    updateMeetHeader();
+  }
+
+  /* ---------- LiveKit SFU call layer (replaces peer-to-peer media transport) ---------- */
+  let liveKitRoom = null;
+  let liveKitMode = 'group';
+  let directCallPeerId = '';
+  let liveKitSdkPromise = null;
+  const liveKitRemoteStreams = new Map();
+
+  function ensureLiveKitStyles() {
+    if ($('pzlLiveKitCallStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'pzlLiveKitCallStyles';
+    style.textContent = `
+      #pzl #pzlVideos.pzl-meet-group-call{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-content:start;}
+      #pzl .pzl-meet-tile{min-width:0;min-height:110px;}
+      #pzl .pzl-meet-tile video{display:block;}
+      @media(max-width:700px){
+        #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-content:start;}
+        #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call .pzl-meet-tile{min-height:110px;border-radius:11px;}
+        #pzl.pzl-call-mode #pzlVideos.pzl-meet-group-call .pzl-meet-tile video{aspect-ratio:4/3;object-fit:cover;}
+        #pzl.pzl-call-mode .pzl-meet-stage{max-height:calc(100dvh - 210px);overflow:auto;align-items:start;}
+        #pzl.pzl-call-mode #pzlCallBar{position:sticky;bottom:env(safe-area-inset-bottom,0px);z-index:4;padding-bottom:max(8px,env(safe-area-inset-bottom));background:rgba(8,18,32,.96);}
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function loadLiveKitClient() {
+    if (window.LivekitClient?.Room) return Promise.resolve(window.LivekitClient);
+    if (liveKitSdkPromise) return liveKitSdkPromise;
+    liveKitSdkPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-pz-livekit-sdk="1"]');
+      const script = existing || document.createElement('script');
+      const timer = setTimeout(() => reject(new Error('Không tải được thư viện gọi video LiveKit. Kiểm tra kết nối mạng rồi thử lại.')), 15000);
+      const finish = () => {
+        clearTimeout(timer);
+        if (window.LivekitClient?.Room) resolve(window.LivekitClient);
+        else reject(new Error('Thư viện LiveKit đã tải nhưng không khởi tạo được.'));
+      };
+      script.addEventListener('load', finish, { once: true });
+      script.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Không tải được LiveKit SDK từ CDN.')); }, { once: true });
+      if (!existing) {
+        script.src = 'https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js';
+        script.async = true;
+        script.crossOrigin = 'anonymous';
+        script.dataset.pzLivekitSdk = '1';
+        document.head.appendChild(script);
+      }
+    }).catch(error => { liveKitSdkPromise = null; throw error; });
+    return liveKitSdkPromise;
+  }
+
+  async function requestLiveKitAccess(targetMemberId = '') {
+    if (!me?.token) throw new Error('Phiên phòng chat chưa sẵn sàng. Hãy thoát phòng và vào lại.');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/pz-lobby-livekit-token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${SUPABASE_KEY}`
+        },
+        body: JSON.stringify({
+          p_token: me.token,
+          ...(targetMemberId ? { p_target_member_id: String(targetMemberId) } : {})
+        }),
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = String(data.error || `LiveKit token HTTP ${response.status}`);
+        if (response.status === 401) throw new Error('Phiên phòng đã hết hạn. Hãy thoát sảnh rồi vào lại trước khi gọi.');
+        if (response.status === 403) throw new Error('Người nhận không còn ở phòng hoặc không cùng phòng chat.');
+        if (response.status === 503) throw new Error('LiveKit chưa được cấu hình đủ LIVEKIT_URL, LIVEKIT_API_KEY và LIVEKIT_API_SECRET trong Supabase Secrets.');
+        throw new Error(message);
+      }
+      if (!data.url || !data.token || !data.roomName) throw new Error('Supabase chưa trả đủ thông tin kết nối LiveKit.');
+      if (!/^wss:\/\//i.test(String(data.url))) throw new Error('LIVEKIT_URL phải bắt đầu bằng wss://.');
+      return data;
+    } finally { clearTimeout(timer); }
+  }
+
+  function liveKitLocalTracks() {
+    const participant = liveKitRoom?.localParticipant;
+    if (!participant) return [];
+    return [...participant.trackPublications.values()]
+      .map(publication => publication.track?.mediaStreamTrack)
+      .filter(track => track && track.readyState === 'live');
+  }
+
+  function syncLiveKitLocalMirror() {
+    if (!liveKitRoom) return;
+    const LK = window.LivekitClient;
+    const participant = liveKitRoom.localParticipant;
+    const tracks = liveKitLocalTracks();
+    stream = new MediaStream(tracks);
+    const screenPublication = participant.getTrackPublication?.(LK.Track.Source.ScreenShare);
+    screenTrack = screenPublication?.track?.mediaStreamTrack || null;
+    screenStream = screenTrack ? new MediaStream([screenTrack]) : null;
+    refreshLocalTile();
+    renderCall();
+  }
+
+  function liveKitMemberName(participant) {
+    const id = String(participant?.identity || '');
+    return participant?.name || member(id)?.name || (id === me?.id ? myName() : 'Thành viên');
+  }
+
+  function ensureLiveKitParticipantTile(participant, status = 'Đang kết nối…') {
+    const id = String(participant?.identity || '').replace(/[^\w-]/g, '');
+    if (!id || id === me?.id) return;
+    const name = liveKitMemberName(participant);
+    let remote = liveKitRemoteStreams.get(id);
+    if (!remote) { remote = new MediaStream(); liveKitRemoteStreams.set(id, remote); }
+    if (!peers.has(id)) peers.set(id, { name, remoteStream: remote, videoFrameTimer: null, liveKit: true });
+    const state = mediaStates.get(id) || {
+      mic: participant?.isMicrophoneEnabled !== false,
+      camera: participant?.isCameraEnabled !== false,
+      sharing: participant?.isScreenShareEnabled === true
+    };
+    mediaStates.set(id, state);
+    tile(id, name, remote, status);
+  }
+
+  function attachLiveKitRemoteTrack(track, participant) {
+    const id = String(participant?.identity || '').replace(/[^\w-]/g, '');
+    if (!id || id === me?.id || !track?.mediaStreamTrack) return;
+    ensureLiveKitParticipantTile(participant, 'Đang nhận media…');
+    const remote = liveKitRemoteStreams.get(id);
+    const nativeTrack = track.mediaStreamTrack;
+    if (remote && !remote.getTracks().some(item => item.id === nativeTrack.id)) remote.addTrack(nativeTrack);
+    const state = mediaStates.get(id) || { mic: true, camera: true, sharing: false };
+    if (track.kind === 'video') state.camera = !track.isMuted;
+    if (track.kind === 'audio') state.mic = !track.isMuted;
+    mediaStates.set(id, state);
+    tile(id, liveKitMemberName(participant), remote, 'Đã nhận media');
+  }
+
+  function detachLiveKitRemoteTrack(track, participant) {
+    const id = String(participant?.identity || '').replace(/[^\w-]/g, '');
+    const remote = liveKitRemoteStreams.get(id);
+    const nativeTrack = track?.mediaStreamTrack;
+    if (remote && nativeTrack) {
+      try { remote.removeTrack(nativeTrack); } catch (_) {}
+      tile(id, liveKitMemberName(participant), remote, remote.getTracks().length ? 'Đã nhận media' : 'Đang chờ camera/micro…');
+    }
+  }
+
+  function bindLiveKitEvents(room) {
+    const LK = window.LivekitClient;
+    const E = LK.RoomEvent;
+    room.on(E.ParticipantConnected, participant => {
+      ensureLiveKitParticipantTile(participant, 'Đã vào phòng · đang chờ media');
+      updateMeetHeader();
+    });
+    room.on(E.ParticipantDisconnected, participant => closePeer(String(participant.identity || '')));
+    room.on(E.TrackSubscribed, (track, publication, participant) => attachLiveKitRemoteTrack(track, participant));
+    room.on(E.TrackUnsubscribed, (track, publication, participant) => detachLiveKitRemoteTrack(track, participant));
+    room.on(E.TrackMuted, (publication, participant) => {
+      const id = String(participant?.identity || '');
+      if (id && id !== me?.id) {
+        mediaStates.set(id, { mic: participant.isMicrophoneEnabled !== false, camera: participant.isCameraEnabled !== false, sharing: participant.isScreenShareEnabled === true });
+        const figure = $('pzlVid-' + id); if (figure) paint(figure);
+      }
+    });
+    room.on(E.TrackUnmuted, (publication, participant) => {
+      const id = String(participant?.identity || '');
+      if (id && id !== me?.id) {
+        mediaStates.set(id, { mic: participant.isMicrophoneEnabled !== false, camera: participant.isCameraEnabled !== false, sharing: participant.isScreenShareEnabled === true });
+        const figure = $('pzlVid-' + id); if (figure) paint(figure);
+      }
+    });
+    room.on(E.ActiveSpeakersChanged, speakers => {
+      document.querySelectorAll('#pzlVideos .pzl-meet-tile').forEach(el => {
+        const active = speakers.some(participant => String(participant.identity) === el.id.slice('pzlVid-'.length));
+        el.classList.toggle('pzl-speaking', active);
+      });
+    });
+    room.on(E.Reconnecting, () => {
+      const status = $('pzlMeetStatus'); if (status) status.textContent = 'Mạng chập chờn · đang kết nối lại…';
+    });
+    room.on(E.Reconnected, () => {
+      const status = $('pzlMeetStatus'); if (status) status.textContent = 'Đã kết nối lại';
+      updateMeetHeader();
+    });
+    room.on(E.Disconnected, () => {
+      if (liveKitRoom !== room) return;
+      liveKitRoom = null; stream = null; screenStream = null; screenTrack = null;
+      peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
+      document.querySelectorAll('#pzlVideos figure').forEach(el => el.remove());
+      renderCall(); updateMeetHeader();
+      toast('Cuộc gọi đã ngắt kết nối.', 'info');
+    });
+    room.on(E.TrackSubscriptionFailed, (trackSid, participant) => {
+      const id = String(participant?.identity || '');
+      const remote = liveKitRemoteStreams.get(id) || new MediaStream();
+      tile(id, liveKitMemberName(participant), remote, 'Chưa nhận được media · chạm thử kết nối lại');
+    });
+  }
+
+  async function callUp(video, targetId = '', acceptFrom = '', callMode = '') {
+    if (liveKitRoom || connectingCall) return toast('Bạn đang ở trong một cuộc gọi.', 'info');
+    if (!me?.token) return toast('Hãy vào phòng Trà đá Vân Trì trước khi gọi.', 'error');
+    if (!window.isSecureContext) return toast('Cuộc gọi cần website HTTPS.', 'error');
+    if (!navigator.mediaDevices?.getUserMedia) return toast('Trình duyệt chưa hỗ trợ micro/camera. Hãy dùng Chrome hoặc Safari mới nhất.', 'error');
+    if (imMuted()) return toast('Bạn đang bị chủ sân khóa micro và camera.', 'error');
+
+    const mode = callMode || ((targetId || acceptFrom) ? 'direct' : 'group');
+    const target = mode === 'direct' ? String(targetId || acceptFrom || '') : '';
+    if (mode === 'direct' && !target) return toast('Không xác định được người nhận cuộc gọi.', 'error');
+    connectingCall = true; liveKitMode = mode; directCallPeerId = target;
+    renderCall(); updateMeetHeader(); ensureLiveKitStyles();
+    let room = null;
+    try {
+      const LK = await loadLiveKitClient();
+      const access = await requestLiveKitAccess(target);
+      const roomOptions = {
+        adaptiveStream: true,
+        dynacast: true,
+        disconnectOnPageLeave: true,
+        audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        videoCaptureDefaults: { resolution: LK.VideoPresets?.h720?.resolution }
+      };
+      room = new LK.Room(roomOptions);
+      liveKitRoom = room;
+      bindLiveKitEvents(room);
+      room.prepareConnection?.(access.url, access.token);
+      await room.connect(access.url, access.token);
+      try { await room.localParticipant.setName?.(myName()); } catch (_) {}
+      await room.localParticipant.setMicrophoneEnabled(true);
+      if (video) {
+        try { await room.localParticipant.setCameraEnabled(true); }
+        catch (cameraError) {
+          console.warn('[PeakZone LiveKit camera]', cameraError);
+          toast('Chưa bật được camera; bạn vẫn có thể tiếp tục gọi thoại.', 'warning');
+        }
+      }
+      syncLiveKitLocalMirror();
+      for (const participant of room.remoteParticipants.values()) {
+        ensureLiveKitParticipantTile(participant, 'Đã vào phòng · đang chờ media');
+        for (const publication of participant.trackPublications.values()) {
+          if (publication.track) attachLiveKitRemoteTrack(publication.track, participant);
+        }
+      }
+      if (targetId) {
+        pendingDirectCall = { id: target, video: !!video, timer: setTimeout(() => {
+          if (pendingDirectCall?.id !== target) return;
+          signal({ type: 'call-cancel', to: target });
+          clearPendingDirectCall();
+          hangUp(false);
+          show('chat');
+          toast('Người nhận chưa trả lời cuộc gọi.', 'info');
+        }, 45000) };
+        await signal({ type: 'call-invite', to: target, video: !!video });
+      } else if (acceptFrom) {
+        await signal({ type: 'call-accept', to: String(acceptFrom), video: !!video });
+      } else {
+        await signal({ type: 'hello', video: !!video });
+      }
+      renderCall(); updateMeetHeader();
+      if (tab !== 'call') show('call');
+      toast(mode === 'direct' ? 'Đã kết nối phòng gọi riêng.' : 'Đã tham gia phòng gọi chung.', 'success');
+    } catch (error) {
+      console.warn('[PeakZone LiveKit connect]', error);
+      if (room && liveKitRoom === room) {
+        liveKitRoom = null;
+        try { room.disconnect(); } catch (_) {}
+      }
+      stream?.getTracks?.().forEach(track => { try { track.stop(); } catch (_) {} });
+      stream = null; screenStream = null; screenTrack = null;
+      peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
+      const message = String(error?.message || 'Không kết nối được LiveKit.');
+      toast(message, 'error');
+      renderCall(); updateMeetHeader();
+    } finally {
+      connectingCall = false;
+      renderCall(); updateMeetHeader();
+    }
+  }
+
+  async function onRtc(message) {
+    if (!me || !message || !message.from) return;
+    const id = String(message.from).replace(/[^\w-]/g, '');
+    if (!id || id === me.id || (message.to && String(message.to) !== String(me.id))) return;
+    if (message.type === 'media-state') {
+      mediaStates.set(id, { mic: message.mic !== false, camera: message.camera !== false, sharing: message.sharing === true });
+      const figure = $('pzlVid-' + id); if (figure) paint(figure);
+      return;
+    }
+    if (message.type === 'call-accept') {
+      if (pendingDirectCall?.id === id) clearPendingDirectCall();
+      return;
+    }
+    if (message.type === 'call-reject' || message.type === 'reject') {
+      if (pendingDirectCall?.id === id) {
+        clearPendingDirectCall();
+        if (liveKitRoom && liveKitMode === 'direct' && directCallPeerId === id) hangUp(false);
+        if (tab === 'call') show('chat');
+      }
+      toast(`${message.name || 'Thành viên'} không nhận cuộc gọi.`, 'info');
+      return;
+    }
+    if (message.type === 'call-cancel' || message.type === 'bye') {
+      if (liveKitMode === 'direct' && directCallPeerId === id) {
+        hangUp(false);
+        if (tab === 'call') show('chat');
+      }
+      return;
+    }
+    if (message.type === 'call-invite') {
+      if (liveKitRoom || connectingCall || incomingCallPrompts.has(id)) {
+        await signal({ type: 'call-reject', to: id });
+        return;
+      }
+      incomingCallPrompts.add(id);
+      try {
+        const wantsVideo = message.video !== false;
+        const accepted = window.confirm(`${message.name || 'Thành viên'} đang gọi ${wantsVideo ? 'video' : 'thoại'} riêng. Bạn có muốn nhận không?`);
+        if (accepted) { show('call'); await callUp(wantsVideo, '', id, 'direct'); }
+        else await signal({ type: 'call-reject', to: id });
+      } finally { incomingCallPrompts.delete(id); }
+      return;
+    }
+    if (message.type === 'hello') {
+      if (liveKitRoom || connectingCall || incomingCallPrompts.has(id)) {
+        if (liveKitMode === 'direct') await signal({ type: 'reject', to: id });
+        return;
+      }
+      incomingCallPrompts.add(id);
+      try {
+        const wantsVideo = message.video !== false && message.camera !== false;
+        const accepted = window.confirm(`${message.name || 'Thành viên'} đang mời tham gia phòng gọi chung ${wantsVideo ? 'video' : 'thoại'}. Bạn có muốn tham gia không?`);
+        if (accepted) { show('call'); await callUp(wantsVideo, '', id, 'group'); }
+        else await signal({ type: 'reject', to: id });
+      } finally { incomingCallPrompts.delete(id); }
+    }
+  }
+
+  async function toggleMic() {
+    if (!liveKitRoom) return;
+    try {
+      const participant = liveKitRoom.localParticipant;
+      await participant.setMicrophoneEnabled(!participant.isMicrophoneEnabled);
+      syncLiveKitLocalMirror();
+      await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+    } catch (error) { toast('Không đổi được micro. Hãy kiểm tra quyền micro của trình duyệt.', 'error'); }
+  }
+
+  async function toggleCamera() {
+    if (!liveKitRoom || imMuted()) return;
+    try {
+      const participant = liveKitRoom.localParticipant;
+      await participant.setCameraEnabled(!participant.isCameraEnabled);
+      syncLiveKitLocalMirror();
+      await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+    } catch (error) { toast('Không đổi được camera. Hãy kiểm tra quyền camera của trình duyệt.', 'error'); }
+  }
+
+  async function toggleScreenShare() {
+    if (!liveKitRoom) return;
+    try {
+      const participant = liveKitRoom.localParticipant;
+      if (typeof participant.setScreenShareEnabled !== 'function') throw new Error('Trình duyệt này chưa hỗ trợ chia sẻ màn hình.');
+      await participant.setScreenShareEnabled(!participant.isScreenShareEnabled);
+      syncLiveKitLocalMirror();
+      await signal(Object.assign({ type: 'media-state' }, selfMediaState()));
+    } catch (error) { toast(error?.message || 'Không chia sẻ được màn hình.', 'error'); }
+  }
+
+  function clearPendingDirectCall() {
+    if (pendingDirectCall?.timer) clearTimeout(pendingDirectCall.timer);
+    pendingDirectCall = null;
+  }
+
+  function hangUp(notify = true) {
+    const room = liveKitRoom;
+    const pendingId = pendingDirectCall?.id || '';
+    if (notify && pendingId) signal({ type: 'call-cancel', to: pendingId });
+    else if (notify && liveKitMode === 'direct' && directCallPeerId) signal({ type: 'bye', to: directCallPeerId });
+    clearPendingDirectCall();
+    liveKitRoom = null;
+    if (room) {
+      try {
+        for (const publication of room.localParticipant.trackPublications.values()) {
+          try { publication.track?.stop(); } catch (_) {}
+        }
+        room.disconnect();
+      } catch (error) { console.warn('[PeakZone LiveKit disconnect]', error); }
+    }
+    stream?.getTracks?.().forEach(track => { try { track.stop(); } catch (_) {} });
+    screenStream?.getTracks?.().forEach(track => { try { track.stop(); } catch (_) {} });
+    stream = null; screenStream = null; screenTrack = null;
+    peers.clear(); mediaStates.clear(); liveKitRemoteStreams.clear(); directCallPeerId = ''; liveKitMode = 'group';
+    document.querySelectorAll('#pzlVideos figure').forEach(el => el.remove());
+    $('pzlVid-me')?.remove();
+    renderCall(); updateMeetHeader();
+  }
+
+  function closePeer(id) {
+    const peer = peers.get(id);
+    if (peer?.videoFrameTimer) clearTimeout(peer.videoFrameTimer);
+    peers.delete(id); mediaStates.delete(id); liveKitRemoteStreams.delete(id);
+    $('pzlVid-' + String(id).replace(/[^\w-]/g, ''))?.remove();
+    updateMeetHeader();
+  }
+
+  async function retryPeerFromTile(id) {
+    const participant = liveKitRoom?.remoteParticipants.get(String(id));
+    if (!participant) return toast('Thành viên đã rời cuộc gọi.', 'info');
+    const figure = $('pzlVid-' + id);
+    if (figure) tile(id, liveKitMemberName(participant), liveKitRemoteStreams.get(String(id)) || new MediaStream(), 'Đang yêu cầu nhận lại media…');
+    let requested = 0;
+    for (const publication of participant.trackPublications.values()) {
+      if (typeof publication.setSubscribed === 'function') { publication.setSubscribed(true); requested++; }
+    }
+    if (!requested) toast('Chưa có camera hoặc micro được chia sẻ từ thành viên này.', 'info');
+  }
+
+  function updateMeetHeader() {
+    const count = $('pzlMeetCount');
+    const videoGrid = $('pzlVideos');
+    const tileCount = videoGrid?.querySelectorAll('figure').length || 0;
+    if (count) count.textContent = `${tileCount} người trong cuộc gọi`;
+    if (videoGrid) {
+      videoGrid.classList.toggle('pzl-meet-one-to-one', tileCount === 2);
+      videoGrid.classList.toggle('pzl-meet-group-call', tileCount > 2);
+    }
+    const status = $('pzlMeetStatus');
+    if (status) {
+      if (connectingCall) status.textContent = 'Đang kết nối LiveKit và xin quyền micro/camera…';
+      else if (liveKitRoom?.state === 'connected') status.textContent = `Đã kết nối LiveKit · ${tileCount} người`;
+      else if (liveKitRoom) status.textContent = 'Đang kết nối phòng video…';
+      else status.textContent = 'Chưa tham gia cuộc gọi';
+    }
+    const empty = $('pzlMeetEmpty');
+    if (empty) empty.hidden = !!liveKitRoom || tileCount > 0;
+  }
+
+  async function renderCall() {
+    const bar = $('pzlCallBar'); if (!bar) return;
+    const prejoin = $('pzlMeetPrejoin');
+    if (!liveKitRoom || !stream) {
+      if (prejoin) prejoin.hidden = false;
+      bar.innerHTML = '';
+      updateMeetHeader();
+      return;
+    }
+    if (prejoin) prejoin.hidden = true;
+    const participant = liveKitRoom.localParticipant;
+    const micOn = participant.isMicrophoneEnabled === true;
+    const cameraOn = participant.isCameraEnabled === true;
+    const screenOn = participant.isScreenShareEnabled === true;
+    bar.innerHTML = `<div class="pzl-meet-controls"><button type="button" data-call="mic-toggle" class="pzl-meet-control ${micOn ? '' : 'off'}" aria-label="${micOn ? 'Tắt mic' : 'Bật mic'}"><span>${micOn ? '🎙️' : '🔇'}</span><small>${micOn ? 'Tắt mic' : 'Bật mic'}</small></button><button type="button" data-call="camera-toggle" class="pzl-meet-control ${cameraOn ? '' : 'off'}" aria-label="${cameraOn ? 'Tắt camera' : 'Bật camera'}"><span>${cameraOn ? '📹' : '📷'}</span><small>${cameraOn ? 'Tắt camera' : 'Bật camera'}</small></button><button type="button" data-call="screen" class="pzl-meet-control ${screenOn ? 'active' : ''}" aria-label="Chia sẻ màn hình"><span>▣</span><small>${screenOn ? 'Dừng chia sẻ' : 'Chia sẻ màn hình'}</small></button><button type="button" data-call="end" class="pzl-meet-end" aria-label="Rời cuộc gọi"><span>☎</span><small>Rời cuộc gọi</small></button></div>`;
     updateMeetHeader();
   }
 
