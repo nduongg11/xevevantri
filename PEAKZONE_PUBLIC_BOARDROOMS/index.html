@@ -11335,28 +11335,11 @@ const f0=renderFinanceTab;renderFinanceTab=function(){f0.apply(this,arguments);d
 /* Nút nổi Gọi nước / vật phẩm đã bỏ theo yêu cầu; luồng hóa đơn và gọi món hiện có được giữ nguyên. */
 
 /* Thoát phòng: giữ toàn bộ dữ liệu, chỉ rời hàng chờ */
-window.vtLeave=async function(playerHint){
- await refreshBeforeGuestWrite();
- // Ưu tiên đúng hồ sơ do sảnh xác định, kể cả khi số điện thoại bị ẩn.
- const p = playerHint && playerHint.id
-   ? ((state.players || []).find(x => String(x.id) === String(playerHint.id)) || playerHint)
-   : me();
- if(!p){toast('Không tìm thấy lượt xé vé hiện tại để tạo ảnh tổng kết. Hãy tải lại dữ liệu rồi thử lại.','error');return false;}
+window.vtLeave=async function(){await refreshBeforeGuestWrite();const p=me();if(!p)return;
  if(busyPlayerIds().has(p.id))return toast('Bạn đang trong trận, hãy thoát sau khi trận kết thúc.','error');
- const due=billOf(p).due;
- // Nhấn thoát phòng sẽ mở thẳng ảnh tổng kết; nút THOÁT PHÒNG cuối popup mới hoàn tất đăng xuất.
- p.left=true;
- if(due)addAuditLog(`${p.name} thoát phòng, còn nợ ${fmtMoney(due)}`);
- saveState();
- if (typeof window.pzShowSessionResult === 'function') {
-   const shown = window.pzShowSessionResult(p,due,()=>{clearPersistentGuestSession();logout(true);});
-   if (shown === true) return true;
- }
- // Không để khách bị rời hàng chờ nếu ảnh tổng kết gốc chưa dựng được.
- p.left=false;saveState();
- toast('Chưa tạo được ảnh tổng kết đúng mẫu. Vui lòng tải lại trang rồi thử lại.','error');
- return false;
-};
+ const due=billOf(p).due;if(!confirm(due?`Bạn còn nợ ${fmtMoney(due)}, khoản này sẽ được ghi lại. Thoát phòng?`:'Thoát phòng?'))return;
+ p.left=true;if(due)addAuditLog(`${p.name} thoát phòng, còn nợ ${fmtMoney(due)}`);saveState();
+  pzShowSessionResult(p,due,()=>{clearPersistentGuestSession();logout(true);});};
 finishMyXeveSession=window.vtLeave;
 const q0=getSmartQueue;getSmartQueue=function(){const r=q0.apply(this,arguments);return Array.isArray(r)?r.filter(p=>!p.left):r;};
 const back=fn=>async function(){const r=await fn.apply(this,arguments);const p=isG()&&state.players.find(p=>p.left&&D(p.phone)===D(session.phone)&&p.roomId===session.roomId);if(p){p.left=false;saveState();renderAll();}return r;};
@@ -11576,59 +11559,32 @@ const st=document.createElement('style');st.textContent=`[onclick*="submitGuestR
     try { day = window.getCheckinCardData() || {}; } catch (e) {}
     const data = () => ({
       name: p.name, venue: 'Sân Pickleball Vân Trì', title: day.title,
-      dDbl: Number.isFinite(Number(day.dDbl)) ? Number(day.dDbl) : Number(effectiveDupr(p, 'doubles')) || 2.5,
-      dSgl: Number.isFinite(Number(day.dSgl)) ? Number(day.dSgl) : Number(effectiveDupr(p, 'singles')) || 2.5,
-      deltaD: Number(dD) || 0, deltaS: Number(dS) || 0,
-      matches: Number(day.matches ?? p.playedCount) || 0,
-      won: Number(day.won ?? p.won) || 0,
-      lost: Number(day.lost ?? p.lost) || 0, rank,
+      dDbl: day.dDbl ?? effectiveDupr(p, 'doubles'), dSgl: day.dSgl ?? effectiveDupr(p, 'singles'), deltaD: dD, deltaS: dS,
+      matches: day.matches || 0, won: day.won || 0, lost: day.lost || 0, rank,
       avatar: store()[key]?.avatar || ''
     });
     const btn = 'display:block;width:100%;border-radius:14px;padding:13px;margin-top:8px;font-weight:800;color:#fff;cursor:pointer;';
-    const debtAmount = Number(due) || 0;
-    const debtLabel = debtAmount > 0
-      ? `SỐ NỢ: ${escapeHtmlVt(fmtMoney(debtAmount))}`
-      : 'SỐ NỢ: 0đ';
     const box = document.createElement('div');
     box.style.cssText = 'position:fixed;inset:0;z-index:10000;background:#020617e6;overflow:auto;padding:12px';
-    box.innerHTML = `<div style="max-width:440px;margin:auto;padding-bottom:14px">
-      <img data-card alt="Kết quả buổi chơi" style="display:block;width:100%;border-radius:18px">
-      <div style="padding:0 6%;margin-top:8px">
-        <button type="button" data-avatar-trigger style="${btn}border:1.5px solid #3b82f6;background:#12265f">🖼&ensp;CẬP NHẬT AVATAR</button>
-        <input type="file" accept="image/*" data-av hidden>
-        <p data-debt style="${btn}box-sizing:border-box;text-align:center;border:1.5px solid #b7791f;background:#392708;color:#ffdf8b;margin-bottom:0">${debtLabel}</p>
+    box.innerHTML = `<div style="max-width:440px;margin:auto">
+      <div style="position:relative"><img data-card alt="Kết quả buổi chơi" style="display:block;width:100%;border-radius:18px">
+        <button type="button" data-x aria-label="Đóng" style="position:absolute;right:3.5%;transform:translateY(-50%);border:0;background:none;padding:0;color:#fff;font-size:28px;line-height:1">✕</button></div>
+      ${due ? `<p style="color:#fbbf24;text-align:center;font-weight:700;margin-top:8px">Còn nợ: ${escapeHtmlVt(fmtMoney(due))}</p>` : ''}
+      <div style="padding:0 6%">
         <button type="button" data-save style="${btn}background:linear-gradient(#1e90ff,#0b5ed7)">⤓&ensp;TẢI ẢNH KẾT QUẢ</button>
-        <button type="button" data-exit style="${btn}border:1.5px solid #3b5bb5;background:#0a1647;margin-top:12px">THOÁT PHÒNG</button>
+        <button type="button" data-x style="${btn}border:1.5px solid #3b5bb5;background:#0a1647">Đóng</button>
+        <label style="display:block;text-align:center;color:#8fb6ff;font-size:12px;padding:10px;cursor:pointer">Chọn / đổi ảnh đại diện hồ sơ<input type="file" accept="image/*" data-av hidden></label>
       </div></div>`;
-    const q = s => box.querySelector(s);
-    let card, exited = false;
-    // Chỉ dùng bộ dựng SVG PeakZone gốc để ảnh luôn đúng mẫu người dùng đã chọn.
-    const draw = () => {
-      if (typeof window.pzBuildResultSVG !== 'function') {
-        throw new Error('Thiếu bộ dựng ảnh tổng kết PeakZone gốc.');
-      }
-      const built = window.pzBuildResultSVG(data());
-      if (!built || !built.svg || !Number(built.w) || !Number(built.h)) {
-        throw new Error('Bộ dựng ảnh PeakZone không trả về ảnh hợp lệ.');
-      }
-      card = built;
-      q('[data-card]').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(card.svg);
-    };
-    try {
-      draw();
-    } catch (err) {
-      console.error('[PeakZone session result] Không dựng được ảnh mẫu gốc:', err);
-      toast('Không tạo được ảnh tổng kết đúng mẫu. Vui lòng thử lại sau.','error');
-      return false;
-    }
     document.body.appendChild(box);
-    q('[data-avatar-trigger]').onclick = () => q('[data-av]').click();
-    q('[data-exit]').onclick = () => {
-      if (exited) return;
-      exited = true;
-      box.remove();
-      if (typeof onClose === 'function') onClose();
+    const q = s => box.querySelector(s);
+    let card;
+    const draw = () => {
+      card = window.pzBuildResultSVG(data());
+      q('[data-card]').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(card.svg);
+      q('[aria-label="Đóng"]').style.top = (60 / card.h * 100) + '%';
     };
+    draw();
+    box.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { box.remove(); onClose(); });
     q('[data-av]').onchange = async e => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
       try {
@@ -11655,8 +11611,6 @@ const st=document.createElement('style');st.textContent=`[onclick*="submitGuestR
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2500);
       } catch (err) { toast('Không thể xuất ảnh kết quả. Vui lòng thử lại.', 'error'); }
     };
-    return true;
-
   };
 })();
 </script>
@@ -11899,7 +11853,7 @@ setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
 <script src="/assets/js/21-peakzone-games.js"></script>
 <script src="/assets/js/21-peakzone-game.js"></script>
     <script src="/assets/js/22-peakzone-lobby.js?v=20261224-meet-call-ui-01"></script>
-    <script src="/assets/js/23-peakzone-public-boardrooms.js?v=20261224-piece-clarity-01"></script>
+    <script src="/assets/js/23-peakzone-public-boardrooms.js?v=20261224-board-style-02"></script>
 <script src="/assets/js/17-push-notifications.js"></script>
 <script>
 /* Khách trong phòng được điều phối trận của chính phòng đó */
@@ -11952,7 +11906,7 @@ setInterval(() => { bell.style.display = isOwner() ? 'block' : 'none'; }, 1000);
   };
 })();
 </script>
-<script src="/assets/js/24-peakzone-night-cutoff.js?v=20261224-03"></script>
+<script src="/assets/js/24-peakzone-night-cutoff.js"></script>
 </body>
 </html>
 
