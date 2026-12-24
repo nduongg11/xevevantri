@@ -1,5 +1,0 @@
-[functions.pz-auto-dispatch]
-verify_jwt = false
-
-[functions.pz-board-turn-credentials]
-verify_jwt = false
