@@ -109,10 +109,12 @@
       keep();
     }
     problem = ''; warned = false;
-    // Trang khách phải lấy hàng chờ từ cùng danh sách lobby trên Supabase,
-    // không phụ thuộc state.players cục bộ của từng điện thoại.
+    // Chỉ cập nhật vùng hàng chờ nhỏ trên trang khách. Không gọi
+    // renderGuestHomeCard() ở mỗi lần poll vì hàm đó dựng lại toàn bộ trang,
+    // làm nhấp nháy giao diện và mất vị trí cuộn.
     if (session?.role === 'guest' && String(session.roomCode || '').toUpperCase() === String(code).toUpperCase()) {
-      try { if (typeof window.renderGuestHomeCard === 'function') window.renderGuestHomeCard(); } catch (e) { console.warn('[PeakZone lobby] refresh guest queue view', e); }
+      try { window.PZRefreshGuestLobbyQueueOnly?.(); }
+      catch (e) { console.warn('[PeakZone lobby] refresh guest queue fragment', e); }
     }
     return rows || [];
   }
@@ -201,6 +203,47 @@
       || (Number(a.lastFinishedAt) || 0) - (Number(b.lastFinishedAt) || 0)
       || (Number(a.ticketStartedAt) || 0) - (Number(b.ticketStartedAt) || 0));
   };
+
+  // Cập nhật đúng khu vực hàng chờ trên trang người chơi; giữ nguyên các
+  // form, bộ lọc, vị trí cuộn và các ô người dùng đang thao tác.
+  function refreshGuestLobbyQueueOnly() {
+    const box = document.querySelector('#guestHomeCard #gGuestLobbyQueue');
+    if (!box || session?.role !== 'guest') return;
+    const s = window.session || {};
+    const room = (state.rooms || []).find(r => r.id === s.roomId ||
+      String(r.code || '').toUpperCase() === String(s.roomCode || '').toUpperCase());
+    if (!room?.id) return;
+
+    const busy = new Set();
+    (state.matches || []).forEach(m => [...(m.teamA || []), ...(m.teamB || [])].forEach(id => busy.add(id)));
+    const candidates = [];
+    const seen = new Set();
+    const add = p => {
+      if (!p || p.left || String(p.roomId) !== String(room.id) || busy.has(p.id)) return;
+      const identity = p.lobbyMemberId ? 'lobby:' + String(p.lobbyMemberId)
+        : (dg(p.phone) || String(p.id));
+      if (seen.has(identity)) return;
+      seen.add(identity); candidates.push(p);
+    };
+    try {
+      if (typeof getSmartQueue === 'function') getSmartQueue(room).forEach(add);
+      (window.PZLobbyDisplayWaitingPlayers?.(room.code) || []).forEach(add);
+    } catch (e) { console.warn('[PeakZone lobby] queue fragment data', e); }
+
+    candidates.sort((a, b) => (Number(a.playedCount) || 0) - (Number(b.playedCount) || 0)
+      || (Number(a.lastFinishedAt) || 0) - (Number(b.lastFinishedAt) || 0)
+      || (Number(a.ticketStartedAt) || 0) - (Number(b.ticketStartedAt) || 0));
+    const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+      '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+    }[c]));
+    const ownPhone = dg(s.phone);
+    box.innerHTML = `<div class="text-[11px] uppercase font-semibold text-amber-400">Đang chờ ra sân (${candidates.length})</div>` +
+      (candidates.length
+        ? `<div class="flex flex-wrap gap-1.5">${candidates.map(p => `<span class="px-2.5 py-1 rounded-full text-xs bg-amber-500/10 border border-amber-500/30 text-amber-200 ${ownPhone && dg(p.phone) === ownPhone ? 'font-bold ring-1 ring-amber-400' : ''}">${esc(p.name || 'Khách')}</span>`).join('')}</div>`
+        : '<div class="text-xs text-slate-500">Không có ai đang chờ.</div>');
+  }
+  window.PZRefreshGuestLobbyQueueOnly = refreshGuestLobbyQueueOnly;
+
   const entryOf = p => {
     const r = getRoom(p.roomId);
     if (!r) return null;
@@ -744,6 +787,8 @@
   /* ---------- Chat ---------- */
   const chats = [];
   let activeChatPeer = 'group';
+  let chatHeadsTray = null;
+  let chatFabElement = null;
   let chatSearch = '';
   let messageSearch = '';
   let replyDraft = null;
@@ -753,7 +798,7 @@
   let openChatMoreMessage = '';
   const CHAT_STICKERS = ['🥰','😍','😂','🤣','😭','🙏','❤️','💖','🎾','🏓','🍵','👏','🔥','🎉','💪','😎','🐼','🐶'];
   // Sticker ảnh PEAKZONE: marker được lưu trong tin nhắn; ảnh tĩnh được phục vụ từ assets/stickers.
-  const CHAT_IMAGE_STICKERS = [{"id":"pickleball-men-01","label":"Pickleball nam 1","category":"pickleball-men","file":"/assets/stickers/pickleball-men-01.webp"},{"id":"pickleball-men-02","label":"Pickleball nam 2","category":"pickleball-men","file":"/assets/stickers/pickleball-men-02.webp"},{"id":"pickleball-men-03","label":"Pickleball nam 3","category":"pickleball-men","file":"/assets/stickers/pickleball-men-03.webp"},{"id":"pickleball-men-04","label":"Pickleball nam 4","category":"pickleball-men","file":"/assets/stickers/pickleball-men-04.webp"},{"id":"pickleball-men-05","label":"Pickleball nam 5","category":"pickleball-men","file":"/assets/stickers/pickleball-men-05.webp"},{"id":"pickleball-men-06","label":"Pickleball nam 6","category":"pickleball-men","file":"/assets/stickers/pickleball-men-06.webp"},{"id":"pickleball-men-07","label":"Pickleball nam 7","category":"pickleball-men","file":"/assets/stickers/pickleball-men-07.webp"},{"id":"pickleball-men-08","label":"Pickleball nam 8","category":"pickleball-men","file":"/assets/stickers/pickleball-men-08.webp"},{"id":"pickleball-men-09","label":"Pickleball nam 9","category":"pickleball-men","file":"/assets/stickers/pickleball-men-09.webp"},{"id":"pickleball-men-10","label":"Pickleball nam 10","category":"pickleball-men","file":"/assets/stickers/pickleball-men-10.webp"},{"id":"tea-life-01","label":"Trà đá & đời thường 1","category":"tea-life","file":"/assets/stickers/tea-life-01.webp"},{"id":"tea-life-02","label":"Trà đá & đời thường 2","category":"tea-life","file":"/assets/stickers/tea-life-02.webp"},{"id":"tea-life-03","label":"Trà đá & đời thường 3","category":"tea-life","file":"/assets/stickers/tea-life-03.webp"},{"id":"tea-life-04","label":"Trà đá & đời thường 4","category":"tea-life","file":"/assets/stickers/tea-life-04.webp"},{"id":"tea-life-05","label":"Trà đá & đời thường 5","category":"tea-life","file":"/assets/stickers/tea-life-05.webp"},{"id":"tea-life-06","label":"Trà đá & đời thường 6","category":"tea-life","file":"/assets/stickers/tea-life-06.webp"},{"id":"tea-life-07","label":"Trà đá & đời thường 7","category":"tea-life","file":"/assets/stickers/tea-life-07.webp"},{"id":"tea-life-08","label":"Trà đá & đời thường 8","category":"tea-life","file":"/assets/stickers/tea-life-08.webp"},{"id":"tea-life-09","label":"Trà đá & đời thường 9","category":"tea-life","file":"/assets/stickers/tea-life-09.webp"},{"id":"tea-life-10","label":"Trà đá & đời thường 10","category":"tea-life","file":"/assets/stickers/tea-life-10.webp"},{"id":"tea-life-11","label":"Trà đá & đời thường 11","category":"tea-life","file":"/assets/stickers/tea-life-11.webp"},{"id":"tea-life-12","label":"Trà đá & đời thường 12","category":"tea-life","file":"/assets/stickers/tea-life-12.webp"},{"id":"cute-animals-01","label":"Thú cưng đáng yêu 1","category":"cute-animals","file":"/assets/stickers/cute-animals-01.webp"},{"id":"cute-animals-02","label":"Thú cưng đáng yêu 2","category":"cute-animals","file":"/assets/stickers/cute-animals-02.webp"},{"id":"cute-animals-03","label":"Thú cưng đáng yêu 3","category":"cute-animals","file":"/assets/stickers/cute-animals-03.webp"},{"id":"cute-animals-04","label":"Thú cưng đáng yêu 4","category":"cute-animals","file":"/assets/stickers/cute-animals-04.webp"},{"id":"cute-animals-05","label":"Thú cưng đáng yêu 5","category":"cute-animals","file":"/assets/stickers/cute-animals-05.webp"},{"id":"cute-animals-06","label":"Thú cưng đáng yêu 6","category":"cute-animals","file":"/assets/stickers/cute-animals-06.webp"},{"id":"cute-animals-07","label":"Thú cưng đáng yêu 7","category":"cute-animals","file":"/assets/stickers/cute-animals-07.webp"},{"id":"cute-animals-08","label":"Thú cưng đáng yêu 8","category":"cute-animals","file":"/assets/stickers/cute-animals-08.webp"},{"id":"cute-animals-09","label":"Thú cưng đáng yêu 9","category":"cute-animals","file":"/assets/stickers/cute-animals-09.webp"},{"id":"cute-animals-10","label":"Thú cưng đáng yêu 10","category":"cute-animals","file":"/assets/stickers/cute-animals-10.webp"},{"id":"cute-animals-11","label":"Thú cưng đáng yêu 11","category":"cute-animals","file":"/assets/stickers/cute-animals-11.webp"},{"id":"cute-animals-12","label":"Thú cưng đáng yêu 12","category":"cute-animals","file":"/assets/stickers/cute-animals-12.webp"},{"id":"cute-animals-13","label":"Thú cưng đáng yêu 13","category":"cute-animals","file":"/assets/stickers/cute-animals-13.webp"},{"id":"cute-animals-14","label":"Thú cưng đáng yêu 14","category":"cute-animals","file":"/assets/stickers/cute-animals-14.webp"},{"id":"cute-animals-15","label":"Thú cưng đáng yêu 15","category":"cute-animals","file":"/assets/stickers/cute-animals-15.webp"},{"id":"cute-animals-16","label":"Thú cưng đáng yêu 16","category":"cute-animals","file":"/assets/stickers/cute-animals-16.webp"},{"id":"cute-animals-17","label":"Thú cưng đáng yêu 17","category":"cute-animals","file":"/assets/stickers/cute-animals-17.webp"},{"id":"cute-animals-18","label":"Thú cưng đáng yêu 18","category":"cute-animals","file":"/assets/stickers/cute-animals-18.webp"},{"id":"pickleball-fun-01","label":"Pickleball vui nhộn 1","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-01.webp"},{"id":"pickleball-fun-02","label":"Pickleball vui nhộn 2","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-02.webp"},{"id":"pickleball-fun-03","label":"Pickleball vui nhộn 3","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-03.webp"},{"id":"pickleball-fun-04","label":"Pickleball vui nhộn 4","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-04.webp"},{"id":"pickleball-fun-05","label":"Pickleball vui nhộn 5","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-05.webp"},{"id":"pickleball-fun-06","label":"Pickleball vui nhộn 6","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-06.webp"},{"id":"pickleball-fun-07","label":"Pickleball vui nhộn 7","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-07.webp"},{"id":"pickleball-fun-08","label":"Pickleball vui nhộn 8","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-08.webp"},{"id":"pickleball-fun-09","label":"Pickleball vui nhộn 9","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-09.webp"},{"id":"pickleball-fun-10","label":"Pickleball vui nhộn 10","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-10.webp"},{"id":"pickleball-women-01","label":"Pickleball nữ 1","category":"pickleball-women","file":"/assets/stickers/pickleball-women-01.webp"},{"id":"pickleball-women-02","label":"Pickleball nữ 2","category":"pickleball-women","file":"/assets/stickers/pickleball-women-02.webp"},{"id":"pickleball-women-03","label":"Pickleball nữ 3","category":"pickleball-women","file":"/assets/stickers/pickleball-women-03.webp"},{"id":"pickleball-women-04","label":"Pickleball nữ 4","category":"pickleball-women","file":"/assets/stickers/pickleball-women-04.webp"},{"id":"pickleball-women-05","label":"Pickleball nữ 5","category":"pickleball-women","file":"/assets/stickers/pickleball-women-05.webp"},{"id":"pickleball-women-06","label":"Pickleball nữ 6","category":"pickleball-women","file":"/assets/stickers/pickleball-women-06.webp"},{"id":"pickleball-women-07","label":"Pickleball nữ 7","category":"pickleball-women","file":"/assets/stickers/pickleball-women-07.webp"},{"id":"pickleball-women-08","label":"Pickleball nữ 8","category":"pickleball-women","file":"/assets/stickers/pickleball-women-08.webp"},{"id":"pickleball-women-09","label":"Pickleball nữ 9","category":"pickleball-women","file":"/assets/stickers/pickleball-women-09.webp"},{"id":"pickleball-women-10","label":"Pickleball nữ 10","category":"pickleball-women","file":"/assets/stickers/pickleball-women-10.webp"}];
+  const CHAT_IMAGE_STICKERS = [{"id":"pickleball-men-01","label":"Pickleball nam 1","category":"pickleball-men","file":"/assets/stickers/pickleball-men-01.webp"},{"id":"pickleball-men-02","label":"Pickleball nam 2","category":"pickleball-men","file":"/assets/stickers/pickleball-men-02.webp"},{"id":"pickleball-men-03","label":"Pickleball nam 3","category":"pickleball-men","file":"/assets/stickers/pickleball-men-03.webp"},{"id":"pickleball-men-04","label":"Pickleball nam 4","category":"pickleball-men","file":"/assets/stickers/pickleball-men-04.webp"},{"id":"pickleball-men-05","label":"Pickleball nam 5","category":"pickleball-men","file":"/assets/stickers/pickleball-men-05.webp"},{"id":"pickleball-men-06","label":"Pickleball nam 6","category":"pickleball-men","file":"/assets/stickers/pickleball-men-06.webp"},{"id":"pickleball-men-07","label":"Pickleball nam 7","category":"pickleball-men","file":"/assets/stickers/pickleball-men-07.webp"},{"id":"pickleball-men-08","label":"Pickleball nam 8","category":"pickleball-men","file":"/assets/stickers/pickleball-men-08.webp"},{"id":"pickleball-men-09","label":"Pickleball nam 9","category":"pickleball-men","file":"/assets/stickers/pickleball-men-09.webp"},{"id":"pickleball-men-10","label":"Pickleball nam 10","category":"pickleball-men","file":"/assets/stickers/pickleball-men-10.webp"},{"id":"tea-life-01","label":"Trà đá & đời thường 1","category":"tea-life","file":"/assets/stickers/tea-life-01.webp"},{"id":"tea-life-02","label":"Trà đá & đời thường 2","category":"tea-life","file":"/assets/stickers/tea-life-02.webp"},{"id":"tea-life-03","label":"Trà đá & đời thường 3","category":"tea-life","file":"/assets/stickers/tea-life-03.webp"},{"id":"tea-life-04","label":"Trà đá & đời thường 4","category":"tea-life","file":"/assets/stickers/tea-life-04.webp"},{"id":"tea-life-05","label":"Trà đá & đời thường 5","category":"tea-life","file":"/assets/stickers/tea-life-05.webp"},{"id":"tea-life-06","label":"Trà đá & đời thường 6","category":"tea-life","file":"/assets/stickers/tea-life-06.webp"},{"id":"tea-life-07","label":"Trà đá & đời thường 7","category":"tea-life","file":"/assets/stickers/tea-life-07.webp"},{"id":"tea-life-08","label":"Trà đá & đời thường 8","category":"tea-life","file":"/assets/stickers/tea-life-08.webp"},{"id":"tea-life-09","label":"Trà đá & đời thường 9","category":"tea-life","file":"/assets/stickers/tea-life-09.webp"},{"id":"tea-life-10","label":"Trà đá & đời thường 10","category":"tea-life","file":"/assets/stickers/tea-life-10.webp"},{"id":"tea-life-11","label":"Trà đá & đời thường 11","category":"tea-life","file":"/assets/stickers/tea-life-11.webp"},{"id":"tea-life-12","label":"Trà đá & đời thường 12","category":"tea-life","file":"/assets/stickers/tea-life-12.webp"},{"id":"cute-animals-01","label":"Thú cưng đáng yêu 1","category":"cute-animals","file":"/assets/stickers/cute-animals-01.webp"},{"id":"cute-animals-02","label":"Thú cưng đáng yêu 2","category":"cute-animals","file":"/assets/stickers/cute-animals-02.webp"},{"id":"cute-animals-03","label":"Thú cưng đáng yêu 3","category":"cute-animals","file":"/assets/stickers/cute-animals-03.webp"},{"id":"cute-animals-04","label":"Thú cưng đáng yêu 4","category":"cute-animals","file":"/assets/stickers/cute-animals-04.webp"},{"id":"cute-animals-05","label":"Thú cưng đáng yêu 5","category":"cute-animals","file":"/assets/stickers/cute-animals-05.webp"},{"id":"cute-animals-06","label":"Thú cưng đáng yêu 6","category":"cute-animals","file":"/assets/stickers/cute-animals-06.webp"},{"id":"cute-animals-07","label":"Thú cưng đáng yêu 7","category":"cute-animals","file":"/assets/stickers/cute-animals-07.webp"},{"id":"cute-animals-08","label":"Thú cưng đáng yêu 8","category":"cute-animals","file":"/assets/stickers/cute-animals-08.webp"},{"id":"cute-animals-09","label":"Thú cưng đáng yêu 9","category":"cute-animals","file":"/assets/stickers/cute-animals-09.webp"},{"id":"cute-animals-10","label":"Thú cưng đáng yêu 10","category":"cute-animals","file":"/assets/stickers/cute-animals-10.webp"},{"id":"cute-animals-11","label":"Thú cưng đáng yêu 11","category":"cute-animals","file":"/assets/stickers/cute-animals-11.webp"},{"id":"cute-animals-12","label":"Thú cưng đáng yêu 12","category":"cute-animals","file":"/assets/stickers/cute-animals-12.webp"},{"id":"cute-animals-13","label":"Thú cưng đáng yêu 13","category":"cute-animals","file":"/assets/stickers/cute-animals-13.webp"},{"id":"cute-animals-14","label":"Thú cưng đáng yêu 14","category":"cute-animals","file":"/assets/stickers/cute-animals-14.webp"},{"id":"cute-animals-15","label":"Thú cưng đáng yêu 15","category":"cute-animals","file":"/assets/stickers/cute-animals-15.webp"},{"id":"cute-animals-16","label":"Thú cưng đáng yêu 16","category":"cute-animals","file":"/assets/stickers/cute-animals-16.webp"},{"id":"cute-animals-17","label":"Thú cưng đáng yêu 17","category":"cute-animals","file":"/assets/stickers/cute-animals-17.webp"},{"id":"cute-animals-18","label":"Thú cưng đáng yêu 18","category":"cute-animals","file":"/assets/stickers/cute-animals-18.webp"},{"id":"pickleball-fun-01","label":"Pickleball vui nhộn 1","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-01.webp"},{"id":"pickleball-fun-02","label":"Pickleball vui nhộn 2","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-02.webp"},{"id":"pickleball-fun-03","label":"Pickleball vui nhộn 3","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-03.webp"},{"id":"pickleball-fun-04","label":"Pickleball vui nhộn 4","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-04.webp"},{"id":"pickleball-fun-05","label":"Pickleball vui nhộn 5","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-05.webp"},{"id":"pickleball-fun-06","label":"Pickleball vui nhộn 6","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-06.webp"},{"id":"pickleball-fun-07","label":"Pickleball vui nhộn 7","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-07.webp"},{"id":"pickleball-fun-08","label":"Pickleball vui nhộn 8","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-08.webp"},{"id":"pickleball-fun-09","label":"Pickleball vui nhộn 9","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-09.webp"},{"id":"pickleball-fun-10","label":"Pickleball vui nhộn 10","category":"pickleball-fun","file":"/assets/stickers/pickleball-fun-10.webp"},{"id":"pickleball-women-01","label":"Pickleball nữ 1","category":"pickleball-women","file":"/assets/stickers/pickleball-women-01.webp"},{"id":"pickleball-women-02","label":"Pickleball nữ 2","category":"pickleball-women","file":"/assets/stickers/pickleball-women-02.webp"},{"id":"pickleball-women-03","label":"Pickleball nữ 3","category":"pickleball-women","file":"/assets/stickers/pickleball-women-03.webp"},{"id":"pickleball-women-04","label":"Pickleball nữ 4","category":"pickleball-women","file":"/assets/stickers/pickleball-women-04.webp"},{"id":"pickleball-women-05","label":"Pickleball nữ 5","category":"pickleball-women","file":"/assets/stickers/pickleball-women-05.webp"},{"id":"pickleball-women-06","label":"Pickleball nữ 6","category":"pickleball-women","file":"/assets/stickers/pickleball-women-06.webp"},{"id":"pickleball-women-07","label":"Pickleball nữ 7","category":"pickleball-women","file":"/assets/stickers/pickleball-women-07.webp"},{"id":"pickleball-women-08","label":"Pickleball nữ 8","category":"pickleball-women","file":"/assets/stickers/pickleball-women-08.webp"},{"id":"pickleball-women-09","label":"Pickleball nữ 9","category":"pickleball-women","file":"/assets/stickers/pickleball-women-09.webp"},{"id":"pickleball-women-10","label":"Pickleball nữ 10","category":"pickleball-women","file":"/assets/stickers/pickleball-women-10.webp"},{"id":"vantri-funny-01","label":"Good Game","category":"vantri-funny","file":"/assets/stickers/vantri-funny-01.webp"},{"id":"vantri-funny-02","label":"Haha","category":"vantri-funny","file":"/assets/stickers/vantri-funny-02.webp"},{"id":"vantri-funny-03","label":"Ngầu lòi","category":"vantri-funny","file":"/assets/stickers/vantri-funny-03.webp"},{"id":"vantri-funny-04","label":"Pickleball đỉnh quá","category":"vantri-funny","file":"/assets/stickers/vantri-funny-04.webp"},{"id":"vantri-funny-05","label":"Thư giãn thôi","category":"vantri-funny","file":"/assets/stickers/vantri-funny-05.webp"},{"id":"vantri-funny-06","label":"Huhu","category":"vantri-funny","file":"/assets/stickers/vantri-funny-06.webp"},{"id":"vantri-funny-07","label":"Thả tim","category":"vantri-funny","file":"/assets/stickers/vantri-funny-07.webp"},{"id":"vantri-funny-08","label":"Cố lên","category":"vantri-funny","file":"/assets/stickers/vantri-funny-08.webp"},{"id":"vantri-funny-09","label":"Dzô","category":"vantri-funny","file":"/assets/stickers/vantri-funny-09.webp"},{"id":"vantri-funny-10","label":"Vào bếp thôi","category":"vantri-funny","file":"/assets/stickers/vantri-funny-10.webp"},{"id":"vantri-funny-11","label":"Chill thôi","category":"vantri-funny","file":"/assets/stickers/vantri-funny-11.webp"},{"id":"vantri-funny-12","label":"Dỗi rồi","category":"vantri-funny","file":"/assets/stickers/vantri-funny-12.webp"},{"id":"vantri-funny-13","label":"Đang suy nghĩ","category":"vantri-funny","file":"/assets/stickers/vantri-funny-13.webp"},{"id":"vantri-funny-14","label":"Cơ bắp","category":"vantri-funny","file":"/assets/stickers/vantri-funny-14.webp"},{"id":"vantri-funny-15","label":"Hi!","category":"vantri-funny","file":"/assets/stickers/vantri-funny-15.webp"},{"id":"vantri-funny-16","label":"Đi xe thôi","category":"vantri-funny","file":"/assets/stickers/vantri-funny-16.webp"},{"id":"vantri-funny-17","label":"Đánh thôi","category":"vantri-funny","file":"/assets/stickers/vantri-funny-17.webp"},{"id":"vantri-funny-18","label":"Yeah!","category":"vantri-funny","file":"/assets/stickers/vantri-funny-18.webp"},{"id":"vantri-funny-19","label":"Ôm tim","category":"vantri-funny","file":"/assets/stickers/vantri-funny-19.webp"},{"id":"vantri-funny-20","label":"Hehe","category":"vantri-funny","file":"/assets/stickers/vantri-funny-20.webp"},{"id":"vantri-meme-01","label":"Good Game","category":"vantri-meme","file":"/assets/stickers/vantri-meme-01.webp"},{"id":"vantri-meme-02","label":"Đánh bóng","category":"vantri-meme","file":"/assets/stickers/vantri-meme-02.webp"},{"id":"vantri-meme-03","label":"Vua Pickleball","category":"vantri-meme","file":"/assets/stickers/vantri-meme-03.webp"},{"id":"vantri-meme-04","label":"Chốt kèo","category":"vantri-meme","file":"/assets/stickers/vantri-meme-04.webp"},{"id":"vantri-meme-05","label":"Ngầu kính đen","category":"vantri-meme","file":"/assets/stickers/vantri-meme-05.webp"},{"id":"vantri-meme-06","label":"Dễ thương","category":"vantri-meme","file":"/assets/stickers/vantri-meme-06.webp"},{"id":"vantri-meme-07","label":"Ngủ thôi","category":"vantri-meme","file":"/assets/stickers/vantri-meme-07.webp"},{"id":"vantri-meme-08","label":"Bực mình","category":"vantri-meme","file":"/assets/stickers/vantri-meme-08.webp"},{"id":"vantri-meme-09","label":"Haha","category":"vantri-meme","file":"/assets/stickers/vantri-meme-09.webp"},{"id":"vantri-meme-10","label":"Ngạc nhiên","category":"vantri-meme","file":"/assets/stickers/vantri-meme-10.webp"},{"id":"vantri-meme-11","label":"Lau mồ hôi","category":"vantri-meme","file":"/assets/stickers/vantri-meme-11.webp"},{"id":"vantri-meme-12","label":"Ôm bóng","category":"vantri-meme","file":"/assets/stickers/vantri-meme-12.webp"},{"id":"vantri-meme-13","label":"Cơ bắp","category":"vantri-meme","file":"/assets/stickers/vantri-meme-13.webp"},{"id":"vantri-meme-14","label":"Trà đá Vân Trì","category":"vantri-meme","file":"/assets/stickers/vantri-meme-14.webp"},{"id":"vantri-meme-15","label":"Nằm chill","category":"vantri-meme","file":"/assets/stickers/vantri-meme-15.webp"},{"id":"vantri-meme-16","label":"Suy tư","category":"vantri-meme","file":"/assets/stickers/vantri-meme-16.webp"},{"id":"vantri-meme-17","label":"Ăn mì","category":"vantri-meme","file":"/assets/stickers/vantri-meme-17.webp"},{"id":"vantri-meme-18","label":"Dzô","category":"vantri-meme","file":"/assets/stickers/vantri-meme-18.webp"},{"id":"vantri-meme-19","label":"Đi xe máy","category":"vantri-meme","file":"/assets/stickers/vantri-meme-19.webp"},{"id":"vantri-meme-20","label":"Đi vệ sinh","category":"vantri-meme","file":"/assets/stickers/vantri-meme-20.webp"},{"id":"vantri-meme-21","label":"Bốc lửa","category":"vantri-meme","file":"/assets/stickers/vantri-meme-21.webp"},{"id":"vantri-meme-22","label":"Trọng tài","category":"vantri-meme","file":"/assets/stickers/vantri-meme-22.webp"},{"id":"vantri-meme-23","label":"Khóc nhè","category":"vantri-meme","file":"/assets/stickers/vantri-meme-23.webp"},{"id":"vantri-meme-24","label":"Nâng ly","category":"vantri-meme","file":"/assets/stickers/vantri-meme-24.webp"}];
   const CHAT_IMAGE_STICKER_MAP = new Map(CHAT_IMAGE_STICKERS.map(item => [item.id, item]));
   function chatLocalKey(kind) { return `pz_chat_${kind}_v1_${me?.court || ''}_${me?.room || ''}_${me?.id || 'guest'}`; }
   function readChatLocal(kind, fallback) {
@@ -861,6 +906,69 @@
       return `<div class="pzl-conversation-line"><button type="button" class="pzl-conversation${active}" data-chat-peer="${h(e.id)}"><span class="pzl-conv-avatar">${h(chatInitial(e.name))}<i class="${chatPeerOnline(e.id)?'online':''}"></i></span><span class="pzl-conv-copy"><b>${h(e.name || 'Thành viên')}</b><small>${h(chatPreview(last))}</small></span><span class="pzl-conv-meta"><small>${last ? h(chatTimeLabel(last.sentAt)) : (chatPeerOnline(e.id)?'Đang online':'')}</small>${count ? `<i>${count>99?'99+':count}</i>` : ''}</span></button><button type="button" class="pzl-conv-delete" data-chat-delete-thread="${h(e.id)}" title="Xóa cuộc trò chuyện" aria-label="Xóa cuộc trò chuyện với ${h(e.name || 'thành viên')}">🗑</button></div>`;
     }).join('');
     box.innerHTML = groupRow + (memberRows || `<div class="pzl-conv-empty">${needle ? 'Không tìm thấy thành viên.' : 'Chưa có hội thoại riêng đang hiển thị.'}</div>`);
+    renderChatHeads();
+  }
+  function rememberChatHeadPeer(peerId) {
+    const id = String(peerId || '');
+    if (!id || id === 'group' || !me) return;
+    const old = readChatLocal('head_peers', []);
+    const next = [id, ...(Array.isArray(old) ? old.map(String).filter(x => x !== id) : [])].slice(0, 5);
+    writeChatLocal('head_peers', next);
+    renderChatHeads();
+  }
+  function chatHeadAvatarUrl(entry) {
+    const raw = entry && (entry.avatar_url || entry.avatarUrl || entry.photo_url || entry.photoUrl || entry.image_url || entry.imageUrl || entry.avatar || entry.photo);
+    if (typeof raw !== 'string' || !raw.trim()) return '';
+    try {
+      const url = new URL(raw.trim(), window.location.href);
+      return (url.protocol === 'https:' || url.protocol === 'http:') ? url.href : '';
+    } catch (_) { return ''; }
+  }
+  function chatHeadPeerIds() {
+    if (!me) return [];
+    const stored = readChatLocal('head_peers', []);
+    const recent = new Map();
+    chats.forEach(m => {
+      if (!m || !m.directTo || ['read','reaction','edit','pin'].includes(m.kind)) return;
+      const peerId = String(m.from === me.id ? m.directTo : m.from || '');
+      if (!peerId || peerId === String(me.id)) return;
+      const stamp = chatMillis(m.sentAt);
+      if (!recent.has(peerId) || stamp > recent.get(peerId)) recent.set(peerId, stamp);
+    });
+    const recentIds = [...recent.entries()].sort((a,b) => b[1]-a[1]).map(x=>x[0]);
+    const merged = [...new Set([...(Array.isArray(stored) ? stored.map(String) : []), ...recentIds])];
+    return merged.filter(id => id !== String(me.id) && !!member(id)).slice(0, 5);
+  }
+  function positionChatHeadsTray() {
+    if (!chatHeadsTray || chatHeadsTray.hidden || !chatFabElement || chatFabElement.hidden) return;
+    const anchor = chatFabElement.getBoundingClientRect();
+    const width = chatHeadsTray.offsetWidth || 0;
+    const height = chatHeadsTray.offsetHeight || 50;
+    let left = anchor.left - width - 10;
+    let top = anchor.top + (anchor.height - height) / 2;
+    if (left < 4) {
+      left = anchor.right + 10;
+      if (left + width > window.innerWidth - 4) {
+        left = Math.max(4, Math.min(window.innerWidth - width - 4, anchor.left));
+        top = anchor.top - height - 8;
+      }
+    }
+    chatHeadsTray.style.left = `${Math.max(4, Math.min(window.innerWidth - width - 4, left))}px`;
+    chatHeadsTray.style.top = `${Math.max(4, Math.min(window.innerHeight - height - 4, top))}px`;
+  }
+  function renderChatHeads() {
+    if (!chatHeadsTray) return;
+    const peers = chatHeadPeerIds();
+    const markup = peers.map(id => {
+      const entry = member(id), name = entry?.name || chatPeerName(id), src = chatHeadAvatarUrl(entry), unread = unreadCount(id);
+      const avatar = src
+        ? `<img src="${h(src)}" alt="" loading="lazy" decoding="async">`
+        : `<span>${h(chatInitial(name))}</span>`;
+      return `<button type="button" class="pzl-chat-peer-head" data-chat-head-peer="${h(id)}" title="Chat riêng với ${h(name)}" aria-label="Mở trò chuyện với ${h(name)}">${avatar}<i class="${chatPeerOnline(id)?'online':''}"></i>${unread ? `<b>${unread>99?'99+':unread}</b>` : ''}</button>`;
+    }).join('');
+    if (chatHeadsTray.innerHTML !== markup) chatHeadsTray.innerHTML = markup;
+    chatHeadsTray.hidden = peers.length === 0;
+    positionChatHeadsTray();
   }
   function currentThreadMessages() {
     if (activeChatPeer === 'group') return chats.filter(m => !m.directTo && !['read','reaction','edit','pin'].includes(m.kind) && !isChatMessageHidden(m.messageId));
@@ -891,8 +999,11 @@
     if (!me) return;
     if (peerId !== 'group' && !member(peerId)) return toast('Thành viên này không còn trong sảnh.', 'warning');
     activeChatPeer = peerId || 'group';
+    if (activeChatPeer !== 'group') rememberChatHeadPeer(activeChatPeer);
     restoreChatThreadLocal(activeChatPeer);
     replyDraft = null;
+    const root = $('pzl');
+    root?.classList.remove('pzl-chat-floating-list');
     $('pzlMessenger')?.classList.add('thread-open');
     const search = $('pzlMessageSearch'); if (search) { search.value=''; messageSearch=''; }
     renderChat();
@@ -2123,6 +2234,8 @@
 </section><section id="pzlPane-game" hidden></section><section id="pzlPane-chat" hidden><div class="pzl-messenger" id="pzlMessenger"><aside class="pzl-conversations"><div class="pzl-conv-head"><button type="button" class="pzl-chat-exit" data-chat-exit aria-label="Trở về sảnh">‹</button><div class="pzl-conv-heading"><b>Trò chuyện</b><small>Nhóm chung và tin nhắn riêng</small></div><button type="button" class="pzl-conv-head-icon" data-chat-bubble-enable title="Hiện bong bóng chat" aria-label="Hiện bong bóng chat">💬</button></div><label class="pzl-conv-search"><span>🔍</span><input id="pzlChatSearch" type="search" placeholder="Tìm người hoặc cuộc trò chuyện…" autocomplete="off"></label><div id="pzlChatConversations" class="pzl-conv-list"></div></aside><div class="pzl-chat-main"><div class="pzl-chat-header"><button type="button" class="pzl-chat-back" data-chat-back aria-label="Quay lại danh sách">‹</button><div id="pzlChatHeaderAvatar" class="pzl-chat-header-icon pzl-chat-group-avatar">👥</div><div class="pzl-chat-header-title"><b id="pzlChatHeaderTitle">Trà đá Vân Trì</b><small id="pzlChatSubtitle">Trò chuyện cùng thành viên · Phòng ${h(me?.room || '')}</small></div><span class="pzl-chat-live" id="pzlChatLive">Đang kết nối</span></div><label class="pzl-message-search"><span>🔍</span><input id="pzlMessageSearch" type="search" placeholder="Tìm trong tin nhắn…" autocomplete="off"></label><div id="pzlLog" aria-live="polite"></div><div id="pzlReplyPreview" hidden></div><div id="pzlVoicePreview" hidden></div><div id="pzlEmojiPicker" class="pzl-emoji-picker" hidden>${['😀','😁','😂','🥰','😍','😘','😎','😭','😮','👍','👏','🙏','❤️','💖','🎉','🔥','🍵'].map(e=>`<button type="button" data-chat-insert-emoji="${e}">${e}</button>`).join('')}</div><div id="pzlStickerPicker" class="pzl-sticker-picker" hidden>
   <div class="pzl-sticker-tabs" role="tablist" aria-label="Danh mục nhãn dán">
     <button type="button" class="active" data-chat-sticker-category="all" aria-pressed="true">✨ Tất cả</button>
+    <button type="button" data-chat-sticker-category="vantri-funny" aria-pressed="false">😂 Anh Vân Trì</button>
+    <button type="button" data-chat-sticker-category="vantri-meme" aria-pressed="false">🤪 Meme bựa</button>
     <button type="button" data-chat-sticker-category="pickleball" aria-pressed="false">🏓 Pickleball</button>
     <button type="button" data-chat-sticker-category="tea-life" aria-pressed="false">🍵 Trà đá</button>
     <button type="button" data-chat-sticker-category="cute-animals" aria-pressed="false">🐾 Thú cưng</button>
@@ -2133,6 +2246,14 @@
 </div><form id="pzlForm"><button id="pzlStickerToggle" class="pzl-chat-tool" type="button" data-chat-sticker-toggle aria-label="Nhãn dán" title="Nhãn dán">🧩</button><button id="pzlImagePick" class="pzl-chat-tool" type="button" data-chat-image-pick aria-label="Gửi ảnh" title="Gửi ảnh">🖼️</button><input id="pzlImageFile" type="file" accept="image/*" hidden><button id="pzlVoice" class="pzl-chat-tool" type="button" aria-label="Ghi tin nhắn thoại" title="Tin nhắn thoại">🎙</button><button id="pzlEmojiToggle" class="pzl-chat-tool" type="button" data-chat-emoji-toggle aria-label="Biểu tượng cảm xúc" title="Biểu tượng cảm xúc">😊</button><input id="pzlText" maxlength="500" placeholder="Nhập tin nhắn…" autocomplete="off"><button id="pzlSend" class="pzl-chat-send" type="submit" aria-label="Gửi tin nhắn" title="Gửi tin nhắn">➤</button></form></div></div></section>
 <section id="pzlPane-call" hidden><div class="pzl-meet-head"><div><b>📹 Trà đá Vân Trì · Phòng họp</b><small id="pzlMeetStatus">Chưa tham gia cuộc gọi</small></div><span class="pzl-meet-count" id="pzlMeetCount">0 người trong cuộc gọi</span></div><div class="pzl-meet-stage"><div id="pzlMeetEmpty" class="pzl-meet-empty"><span class="symbol">🎥</span><b>Cuộc gọi video và micro</b><small>Tham gia bằng micro hoặc camera. Thành viên và chủ sân cùng sử dụng một giao diện.</small></div><div id="pzlVideos"></div></div><div id="pzlMeetPrejoin" class="pzl-meet-prejoin"><b>Sẵn sàng tham gia?</b><p>Chọn cách vào phòng họp. Bạn có thể bật hoặc tắt micro và camera trong cuộc gọi.</p><div class="pzl-meet-join-actions"><button type="button" class="pzl-meet-join secondary" data-call="mic">🎙 Tham gia bằng mic</button><button type="button" class="pzl-meet-join" data-call="video">📹 Tham gia bằng video</button></div></div><div id="pzlCallBar"></div></section></main>`;
     document.body.appendChild(el);
+    const floatingClose = document.createElement('button');
+    floatingClose.id = 'pzlChatFloatingClose';
+    floatingClose.type = 'button';
+    floatingClose.dataset.chatFloatClose = '1';
+    floatingClose.className = 'pzl-chat-floating-close';
+    floatingClose.textContent = '×';
+    floatingClose.setAttribute('aria-label', 'Đóng cửa sổ chat nổi');
+    el.querySelector('.pzl-chat-header')?.appendChild(floatingClose);
     el.addEventListener('click', ev => {
       const image = ev.target.closest('#pzlLog .pzl-chat-image, #pzlLog .pzl-chat-sticker-image img');
       if (!image || !me) return;
@@ -2174,11 +2295,15 @@
       const b = ev.target.closest('button'); if (!b || !me) return;
       const d = b.dataset;
       if (d.tab) show(d.tab);
-      else if (d.chatBubbleEnable !== undefined) { chatFabDismissed=false; try{localStorage.removeItem('pz_chat_fab_dismissed_v1');}catch(_){}; toast('Đã bật bong bóng chat. Bạn có thể kéo đến vị trí bất kỳ.','success'); }
+      else if (d.chatBubbleEnable !== undefined) { chatFabDismissed=false; try{localStorage.removeItem('pz_chat_fab_dismissed_v1');}catch(_){}; renderChatHeads(); toast('Đã bật bong bóng Trà đá Vân Trì và các avatar chat riêng.','success'); }
       else if (d.chatPeer) openChatThread(d.chatPeer);
-      else if (d.chatExit !== undefined) show('list');
+      else if (d.chatFloatClose !== undefined) { ev.preventDefault(); ev.stopPropagation(); closeFloatingChatWindow(); }
+      else if (d.chatExit !== undefined) {
+        if (el.classList.contains('pzl-chat-floating-shell')) closeFloatingChatWindow();
+        else show('list');
+      }
       else if (d.chatDeleteThread !== undefined) { ev.preventDefault(); ev.stopPropagation(); deleteChatThreadLocal(d.chatDeleteThread); }
-      else if (d.chatBack !== undefined) $('pzlMessenger')?.classList.remove('thread-open');
+      else if (d.chatBack !== undefined) { if (el.classList.contains('pzl-chat-floating-shell')) showFloatingConversationList(); else $('pzlMessenger')?.classList.remove('thread-open'); }
       else if (d.chatReply) setChatReply(d.chatReply);
       else if (d.chatMoreMenu !== undefined) {
         ev.preventDefault();
@@ -2254,7 +2379,7 @@
       if (voiceRecorder?.state === 'recording') finishVoiceRecording();
       else if (!voiceDraftBlob) startVoiceMessage();
     });
-    window.addEventListener('resize', syncChatMobileShell, { passive: true });
+    window.addEventListener('resize', () => { syncChatMobileShell(); positionChatHeadsTray(); }, { passive: true });
     show('list'); renderCall(); renderChat();
   }
 
@@ -2466,17 +2591,133 @@
   document.body.appendChild(fab);
 
   /* ---------- Bong bóng chat nổi: chạm để mở thẳng Trà đá Vân Trì ---------- */
+  let chatFloatingOpen = false;
+  let chatFloatingPrevVisible = false;
+  let chatFloatingPrevTab = 'list';
+
+  function openFloatingChatWindow(wasVisible, previousTab, mode = 'list', peerId = 'group') {
+    const root = $('pzl');
+    if (!root) return false;
+    if (!chatFloatingOpen) {
+      chatFloatingPrevVisible = !!wasVisible;
+      chatFloatingPrevTab = previousTab || 'list';
+    }
+    chatFloatingOpen = true;
+    root.hidden = false;
+    root.classList.add('pzl-chat-floating-shell');
+    root.classList.remove('pzl-chat-floating-list');
+    tab = 'chat';
+    ['list', 'game', 'call', 'boardrooms'].forEach(p => { const pane = $('pzlPane-' + p); if (pane) pane.hidden = true; });
+    if ($('pzlPane-chat')) $('pzlPane-chat').hidden = false;
+    syncChatMobileShell();
+    if (mode === 'thread' && peerId && (peerId === 'group' || member(peerId))) {
+      openChatThread(peerId);
+    } else {
+      activeChatPeer = 'group';
+      replyDraft = null;
+      $('pzlMessenger')?.classList.remove('thread-open');
+      root.classList.add('pzl-chat-floating-list');
+      renderConversations();
+      renderChat();
+    }
+    renderChatHeads();
+    markCurrentThreadRead();
+    return true;
+  }
+
+  function showFloatingConversationList() {
+    const root = $('pzl');
+    if (!root || !chatFloatingOpen) return false;
+    activeChatPeer = 'group';
+    replyDraft = null;
+    root.classList.add('pzl-chat-floating-list');
+    $('pzlMessenger')?.classList.remove('thread-open');
+    renderConversations();
+    renderChat();
+    return true;
+  }
+
+  async function openFloatingPeerChat(peerId) {
+    if (!peerId || peerId === 'group') return showFloatingConversationList();
+    if (!member(peerId)) return toast('Thành viên này không còn trong sảnh.', 'warning');
+    if (chatFloatingOpen) return openFloatingChatWindow(true, chatFloatingPrevTab, 'thread', peerId);
+    const rootBefore = $('pzl');
+    const wasVisible = !!(rootBefore && !rootBefore.hidden && !rootBefore.classList.contains('pzl-chat-floating-shell'));
+    const previousTab = tab;
+    const opened = await openLobby();
+    if (!opened || !$('pzl')) return false;
+    return openFloatingChatWindow(wasVisible, previousTab, 'thread', peerId);
+  }
+
+  function closeFloatingChatWindow() {
+    const root = $('pzl');
+    if (!root || !chatFloatingOpen) return false;
+    chatFloatingOpen = false;
+    root.classList.remove('pzl-chat-floating-shell', 'pzl-chat-floating-list', 'chat-mobile-mode');
+    if (chatFloatingPrevVisible) {
+      root.hidden = false;
+      show(chatFloatingPrevTab || 'list');
+    } else {
+      root.hidden = true;
+      tab = chatFloatingPrevTab || 'list';
+    }
+    chatFloatingPrevVisible = false;
+    return true;
+  }
+
   const chatFab = document.createElement('button');
+  chatFabElement = chatFab;
   chatFab.id = 'pzlChatFab';
   chatFab.type = 'button';
   chatFab.hidden = true;
-  chatFab.setAttribute('aria-label', 'Mở trò chuyện Trà đá Vân Trì');
-  chatFab.title = 'Mở trò chuyện';
-  chatFab.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.2A7.45 7.45 0 0 1 1.5 11.5 7.5 7.5 0 0 1 9 4h3.5a7.5 7.5 0 0 1 7.5 7.5Z"/><path d="M7 10h9M7 13.5h6"/></svg>`;
+  chatFab.setAttribute('aria-label', 'Mở danh sách cuộc trò chuyện Trà đá Vân Trì');
+  chatFab.title = 'Trà đá Vân Trì · Danh sách trò chuyện';
+  chatFab.innerHTML = `<span class="pzl-chat-fab-emoji" aria-hidden="true">🍵</span>`;
   chatFab.style.cssText = 'position:fixed;right:18px;bottom:calc(22px + env(safe-area-inset-bottom,0px));z-index:10005;width:62px;height:62px;min-width:62px;min-height:62px;padding:0;border:2px solid #fff;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#1597e5,#1766c2);color:#fff;box-shadow:0 8px 24px #0b477455,0 2px 6px #0003;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;transition:box-shadow .16s ease';
   const chatFabStyle = document.createElement('style');
   chatFabStyle.id = 'pzlChatFabStyle';
-  chatFabStyle.textContent = `#pzlChatFab[hidden]{display:none!important}#pzlChatFab svg{width:31px;height:31px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}#pzlChatFab:active{transform:scale(.96)}#pzlChatFab:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}#pzlChatFab .pzl-chat-fab-badge[hidden]{display:none!important}#pzlChatFab .pzl-chat-fab-badge{position:absolute;right:-2px;top:-3px;min-width:20px;height:20px;padding:0 5px;display:grid;place-items:center;border-radius:20px;background:#ef4444;color:#fff;border:2px solid #fff;font-size:10px;font-weight:900}#pzlChatFabTrash{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:10006;min-width:190px;padding:12px 18px;border-radius:999px;background:#be123c;color:#fff;border:2px solid #fff;box-shadow:0 8px 25px #0005;font-size:13px;font-weight:900;text-align:center;pointer-events:none}#pzlChatFabTrash[hidden]{display:none!important}@media(max-width:640px){#pzlChatFab{width:56px!important;height:56px!important;min-width:56px!important;min-height:56px!important}#pzlChatFab svg{width:28px;height:28px}}`;
+  chatFabStyle.textContent = `
+    #pzlChatFab[hidden]{display:none!important}
+    #pzlChatFab .pzl-chat-fab-emoji{font-size:31px;line-height:1;filter:drop-shadow(0 2px 2px #06385a55)}
+    #pzlChatFab:active{transform:scale(.96)}#pzlChatFab:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}
+    #pzlChatFab .pzl-chat-fab-badge[hidden]{display:none!important}
+    #pzlChatFab .pzl-chat-fab-badge{position:absolute;right:-2px;top:-3px;min-width:20px;height:20px;padding:0 5px;display:grid;place-items:center;border-radius:20px;background:#ef4444;color:#fff;border:2px solid #fff;font-size:10px;font-weight:900}
+    #pzlChatFabTrash{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:10006;min-width:190px;padding:12px 18px;border-radius:999px;background:#be123c;color:#fff;border:2px solid #fff;box-shadow:0 8px 25px #0005;font-size:13px;font-weight:900;text-align:center;pointer-events:none}
+    #pzlChatFabTrash[hidden]{display:none!important}
+    #pzlChatFloatingClose{display:none;width:34px;min-width:34px;height:34px;min-height:34px;padding:0!important;margin-left:6px;border-radius:50%!important;background:#eef3f8!important;color:#40566b!important;font-size:25px!important;line-height:1!important;place-items:center;flex:0 0 34px}
+    #pzlChatHeadsTray{position:fixed;z-index:10004;display:flex;align-items:center;gap:8px;pointer-events:none;max-width:calc(100vw - 16px)}
+    #pzlChatHeadsTray[hidden]{display:none!important}
+    #pzlChatHeadsTray .pzl-chat-peer-head{position:relative;pointer-events:auto;width:50px;height:50px;min-width:50px!important;min-height:50px!important;padding:0!important;border:2px solid #fff!important;border-radius:50%!important;display:grid;place-items:center;overflow:visible;background:linear-gradient(145deg,#e7f3ff,#d9e4ff)!important;color:#174d78!important;font-size:13px;font-weight:900;box-shadow:0 6px 18px #102a4650;cursor:pointer}
+    #pzlChatHeadsTray .pzl-chat-peer-head img{width:100%;height:100%;object-fit:cover;border-radius:50%;pointer-events:none}
+    #pzlChatHeadsTray .pzl-chat-peer-head i{position:absolute;right:0;bottom:0;width:12px;height:12px;border-radius:50%;background:#aab6c2;border:2px solid #fff}
+    #pzlChatHeadsTray .pzl-chat-peer-head i.online{background:#16b879}
+    #pzlChatHeadsTray .pzl-chat-peer-head b{position:absolute;right:-5px;top:-5px;min-width:18px;height:18px;padding:0 4px;border-radius:12px;background:#ef4444;color:#fff;border:1px solid #fff;font-size:9px;display:grid;place-items:center}
+    #pzlChatHeadsTray .pzl-chat-peer-head:active{transform:scale(.95)}
+    #pzl.pzl-chat-floating-shell{position:fixed!important;inset:0!important;z-index:10001!important;display:block!important;width:auto!important;max-width:none!important;margin:0!important;padding:0!important;background:transparent!important;pointer-events:none!important;overflow:visible!important}
+    #pzl.pzl-chat-floating-shell>header,#pzl.pzl-chat-floating-shell>#pzlLobbyStatus,#pzl.pzl-chat-floating-shell>nav{display:none!important}
+    #pzl.pzl-chat-floating-shell>main{position:fixed!important;top:auto!important;left:auto!important;right:18px!important;bottom:calc(92px + env(safe-area-inset-bottom,0px))!important;width:min(560px,calc(100vw - 24px))!important;max-width:none!important;height:min(680px,calc(100dvh - 120px))!important;min-height:360px!important;margin:0!important;padding:0!important;display:block!important;overflow:hidden!important;border:1px solid #d6e1eb!important;border-radius:18px!important;background:#eaf1f7!important;box-shadow:0 18px 55px #142b4560!important;pointer-events:auto!important}
+    #pzl.pzl-chat-floating-shell>main>section:not(#pzlPane-chat){display:none!important}
+    #pzl.pzl-chat-floating-shell #pzlPane-chat{display:flex!important;width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:18px!important;overflow:hidden!important}
+    #pzl.pzl-chat-floating-shell .pzl-messenger{width:100%!important;height:100%!important;min-height:0!important;border:0!important;border-radius:18px!important;overflow:hidden!important}
+    /* Bong bóng nhóm mở danh sách; avatar riêng mở thẳng hội thoại tương ứng. */
+    #pzl.pzl-chat-floating-shell .pzl-conversations{display:none!important}
+    #pzl.pzl-chat-floating-shell .pzl-chat-main{display:flex!important;width:100%!important;min-width:0!important;flex:1 1 100%!important}
+    #pzl.pzl-chat-floating-shell.pzl-chat-floating-list .pzl-conversations{display:flex!important;width:100%!important;min-width:0!important;flex:1 1 100%!important;border-right:0!important}
+    #pzl.pzl-chat-floating-shell.pzl-chat-floating-list .pzl-chat-main{display:none!important}
+    #pzl.pzl-chat-floating-shell.pzl-chat-floating-list .pzl-chat-exit{display:grid!important;place-items:center!important}
+    #pzl.pzl-chat-floating-shell .pzl-chat-back{display:none!important}
+    #pzl.pzl-chat-floating-shell #pzlChatFloatingClose{display:grid!important}
+    #pzl.pzl-chat-floating-shell #pzlLog{min-height:0!important}
+    @media(max-width:700px){
+      #pzlChatFab{width:56px!important;height:56px!important;min-width:56px!important;min-height:56px!important}
+      #pzlChatFab svg{width:28px;height:28px}
+      #pzl.pzl-chat-floating-shell.chat-mobile-mode{height:100dvh!important;min-height:100dvh!important;overflow:visible!important;background:transparent!important}
+      #pzl.pzl-chat-floating-shell.chat-mobile-mode>main{top:auto!important;left:8px!important;right:8px!important;bottom:calc(76px + env(safe-area-inset-bottom,0px))!important;width:auto!important;height:min(78dvh,720px)!important;min-height:340px!important;max-width:none!important;border-radius:18px!important}
+      #pzl.pzl-chat-floating-shell.chat-mobile-mode #pzlPane-chat{border-radius:18px!important}
+      #pzl.pzl-chat-floating-shell.chat-mobile-mode .pzl-chat-header{padding-top:8px!important}
+    }
+    @media(min-width:701px){#pzl.pzl-chat-floating-shell .pzl-chat-header{padding-right:10px}}
+  `;
   document.head.appendChild(chatFabStyle);
   const fabBadge = document.createElement('span'); fabBadge.className = 'pzl-chat-fab-badge'; fabBadge.hidden = true; fabBadge.textContent = '0'; chatFab.appendChild(fabBadge);
   const fabTrash = document.createElement('div'); fabTrash.id = 'pzlChatFabTrash'; fabTrash.textContent = '🗑 Thả vào đây để ẩn bong bóng'; fabTrash.hidden = true; document.body.appendChild(fabTrash);
@@ -2509,6 +2750,7 @@
     const tr=fabTrash.getBoundingClientRect(); const over=event.clientX>=tr.left&&event.clientX<=tr.right&&event.clientY>=tr.top&&event.clientY<=tr.bottom;
     fabTrash.style.background=over?'#991b1b':'#be123c';
     chatFab.style.transform=over?'scale(.88)':'scale(1)';
+    positionChatHeadsTray();
   });
   function finishChatFabDrag(event) {
     if (!chatFabDrag || (event && chatFabDrag.pointerId !== event.pointerId)) return;
@@ -2518,10 +2760,11 @@
       const over=cx>=tr.left&&cx<=tr.right&&cy>=tr.top&&cy<=tr.bottom;
       if (over) {
         chatFabDismissed=true; try { localStorage.setItem('pz_chat_fab_dismissed_v1','1'); } catch (_) {}
-        chatFab.hidden=true; toast('Đã ẩn bong bóng chat. Mở Chat và chọn “Hiện bong bóng” để bật lại.','info');
+        chatFab.hidden=true; if (chatHeadsTray) chatHeadsTray.hidden=true; toast('Đã ẩn bong bóng chat. Mở Chat và chọn “Hiện bong bóng” để bật lại.','info');
       } else {
         try { localStorage.setItem('pz_chat_fab_position_v1', JSON.stringify({x:r.left,y:r.top})); } catch (_) {}
       }
+      positionChatHeadsTray();
       if (event) { event.preventDefault(); event.stopPropagation(); }
       setTimeout(()=>{chatFabDragged=false;},120);
     }
@@ -2532,29 +2775,47 @@
   chatFab.addEventListener('click', async event => {
     if (chatFabDragged) { event.preventDefault(); event.stopPropagation(); return; }
     if (chatFab.dataset.busy === '1') return;
+    if (chatFloatingOpen) { showFloatingConversationList(); return; }
     chatFab.dataset.busy = '1';
     chatFab.disabled = true;
     try {
+      const rootBefore = $('pzl');
+      const wasVisible = !!(rootBefore && !rootBefore.hidden && !rootBefore.classList.contains('pzl-chat-floating-shell'));
+      const previousTab = tab;
       const opened = await openLobby();
       if (!opened || !$('pzl')) return;
-      $('pzl').hidden = false;
-      show('chat');
-      renderChat();
+      openFloatingChatWindow(wasVisible, previousTab, 'list');
     } catch (e) {
       console.warn('[PeakZone chat launcher]', e);
-      toast(problem || 'Chưa mở được trò chuyện. Vui lòng thử lại.', 'error');
+      toast(problem || 'Chưa mở được danh sách trò chuyện. Vui lòng thử lại.', 'error');
     } finally {
       chatFab.disabled = false;
       delete chatFab.dataset.busy;
     }
   });
   document.body.appendChild(chatFab);
+  chatHeadsTray = document.createElement('div');
+  chatHeadsTray.id = 'pzlChatHeadsTray';
+  chatHeadsTray.hidden = true;
+  chatHeadsTray.setAttribute('aria-label', 'Các cuộc trò chuyện riêng gần đây');
+  chatHeadsTray.addEventListener('click', async event => {
+    const button = event.target.closest('[data-chat-head-peer]');
+    if (!button || !me) return;
+    event.preventDefault(); event.stopPropagation();
+    const peerId = button.dataset.chatHeadPeer;
+    try { await openFloatingPeerChat(peerId); }
+    catch (error) { console.warn('[PeakZone chat head]', error); toast('Chưa mở được cuộc trò chuyện này.', 'error'); }
+  });
+  document.body.appendChild(chatHeadsTray);
+  renderChatHeads();
 
   setInterval(() => {
     const panelOpen = !!($('pzl') && !$('pzl').hidden);
     fab.hidden = session?.role !== 'admin' || panelOpen;
     const canUseChat = session?.role === 'guest' || (session?.role === 'admin' && !!me?.isOwnerLounge);
-    chatFab.hidden = !canUseChat || chatFabDismissed || (panelOpen && tab === 'chat');
+    chatFab.hidden = !canUseChat || chatFabDismissed || (!chatFloatingOpen && panelOpen && tab === 'chat');
+    if (chatHeadsTray) chatHeadsTray.hidden = chatFab.hidden || chatHeadPeerIds().length === 0;
+    positionChatHeadsTray();
     updateChatFabBadge();
   }, 500);
 
