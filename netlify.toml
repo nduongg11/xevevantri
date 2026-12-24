@@ -1,0 +1,6 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# Static site: plain HTML/CSS/JS with no package.json, so there is no build
+# command and no Node version to pin. The site lives in this subfolder.
+[build]
+  publish = "PEAKZONE_PUBLIC_BOARDROOMS"
